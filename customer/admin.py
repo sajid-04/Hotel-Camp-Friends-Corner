@@ -6,6 +6,10 @@ from .models import (
     MenuItem, MenuVariant, Order, OrderItem,
 )
 
+admin.site.site_header = "Hotel Camp Friends Corner"
+admin.site.site_title = "Friends Corner Admin"
+admin.site.index_title = "Hotel administration"
+
 
 class MenuVariantInline(admin.TabularInline):
     model = MenuVariant

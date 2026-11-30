@@ -1,10 +1,12 @@
 import json
+from datetime import timedelta
 from decimal import Decimal
 from unittest.mock import patch
 
-from django.contrib.auth.models import User
+from django.contrib.auth.models import Permission, User
 from django.test import TestCase, override_settings
 from django.urls import reverse
+from django.utils import timezone
 
 from .models import DeliveryBand, DeliverySettings, HotelSettings, MenuCategory, MenuItem, Order, OrderItem
 from .menu_catalog import get_menu_catalog
@@ -395,6 +397,50 @@ class HotelManagementTests(TestCase):
         self.customer.is_staff = True
         self.customer.save()
         self.assertEqual(self.client.get(reverse('hotel_dashboard')).status_code, 403)
+
+    def test_admin_home_shows_live_orders_to_authorized_staff(self):
+        order = Order.objects.create(
+            customer=self.customer, customer_name='Recent Customer', mobile='9876543210',
+            fulfillment=Order.Fulfillment.TAKEAWAY, subtotal=100, delivery_charge=0, total=100,
+        )
+        staff = User.objects.create_user('order-staff', password='test-password', is_staff=True)
+        staff.user_permissions.add(Permission.objects.get(codename='view_order', content_type__app_label='customer'))
+        self.client.force_login(staff)
+        response = self.client.get(reverse('admin:index'))
+        self.assertContains(response, 'Hotel Camp Friends Corner')
+        self.assertContains(response, 'customer/admin.css')
+        self.assertContains(response, 'Recent Customer')
+        self.assertContains(response, reverse('admin:customer_order_change', args=[order.pk]))
+        self.assertContains(response, reverse('hotel_dashboard'))
+        order.status = Order.Status.CONFIRMED
+        order.save()
+        self.assertContains(self.client.get(reverse('admin:index')), 'Confirmed')
+
+    def test_admin_home_limits_recent_orders(self):
+        created_at = timezone.now()
+        for number in range(6):
+            order = Order.objects.create(
+                customer=self.customer, customer_name=f'Customer {number}', mobile='9876543210',
+                fulfillment=Order.Fulfillment.TAKEAWAY, subtotal=100, delivery_charge=0, total=100,
+            )
+            Order.objects.filter(pk=order.pk).update(created_at=created_at + timedelta(seconds=number))
+        staff = User.objects.create_superuser('staff', 'staff@example.com', 'test-password')
+        self.client.force_login(staff)
+        response = self.client.get(reverse('admin:index'))
+        self.assertNotContains(response, 'Customer 0')
+        self.assertContains(response, 'Customer 5')
+
+    def test_admin_home_hides_orders_without_order_permission(self):
+        Order.objects.create(
+            customer=self.customer, customer_name='Private Customer', mobile='9876543210',
+            fulfillment=Order.Fulfillment.TAKEAWAY, subtotal=100, delivery_charge=0, total=100,
+        )
+        staff = User.objects.create_user('other-staff', password='test-password', is_staff=True)
+        self.client.force_login(staff)
+        response = self.client.get(reverse('admin:index'))
+        self.assertNotContains(response, 'Recent orders')
+        self.assertNotContains(response, 'Private Customer')
+        self.assertNotContains(response, reverse('hotel_dashboard'))
 
     def test_dashboard_excludes_cancelled_order_value(self):
         staff = User.objects.create_superuser('staff', 'staff@example.com', 'test-password')
