@@ -6,6 +6,7 @@
 {% block extrastyle %}
 {{ block.super }}
 <link rel="stylesheet" href="{% static 'customer/admin.css' %}">
+<script src="{% static 'customer/admin-menu.js' %}" defer></script>
 {% endblock %}
 
 {% block branding %}
@@ -17,5 +18,95 @@
 </div>
 {% if user.is_anonymous %}
     {% include "admin/color_theme_toggle.html" %}
+{% endif %}
+{% endblock %}
+
+{% block usertools %}
+{% if has_permission %}
+<details class="hotel-admin-menu">
+    <summary class="hotel-menu-toggle">
+        <span class="hotel-menu-icon" aria-hidden="true"><span></span><span></span><span></span></span>
+        <span>Menu</span>
+    </summary>
+    <div class="hotel-admin-menu-content">
+        <div class="hotel-menu-heading">
+            <p class="hotel-menu-eyebrow">FRIENDS CORNER</p>
+            <h2>Manage your hotel</h2>
+            <p>{% translate 'Signed in as' %} <strong>{% firstof user.get_short_name user.get_username %}</strong></p>
+        </div>
+        <nav aria-label="Hotel administration">
+            <div class="hotel-menu-section">
+                <h3>Quick links</h3>
+                <a class="hotel-menu-link" href="{% url 'admin:index' %}">Admin home</a>
+                {% if perms.customer.view_order %}
+                <a class="hotel-menu-link" href="{% url 'hotel_dashboard' %}">Order reports</a>
+                {% endif %}
+                {% if site_url %}<a class="hotel-menu-link" href="{{ site_url }}">{% translate 'View site' %}</a>{% endif %}
+                <a class="hotel-menu-link" href="{% url 'menu' %}">View menu</a>
+                {% url 'django-admindocs-docroot' as docsroot %}
+                {% if docsroot %}<a class="hotel-menu-link" href="{{ docsroot }}">{% translate 'Documentation' %}</a>{% endif %}
+            </div>
+            {% for app in available_apps %}
+            <div class="hotel-menu-section">
+                <h3>{{ app.name }}</h3>
+                {% for model in app.models %}
+                <div class="hotel-menu-model">
+                    {% if model.admin_url %}
+                    <a class="hotel-menu-link" href="{{ model.admin_url }}">{{ model.name }}</a>
+                    {% else %}
+                    <span class="hotel-menu-model-name">{{ model.name }}</span>
+                    {% endif %}
+                    {% if model.add_url %}
+                    <a class="hotel-menu-add" href="{{ model.add_url }}" aria-label="{% blocktranslate with name=model.name %}Add {{ name }}{% endblocktranslate %}">{% translate 'Add' %}</a>
+                    {% endif %}
+                </div>
+                {% endfor %}
+            </div>
+            {% endfor %}
+        </nav>
+        <div class="hotel-menu-section">
+            <h3>{% translate 'Recent actions' %}</h3>
+            {% load log %}
+            {% get_admin_log 10 as admin_log for_user user %}
+            {% if admin_log %}
+            <ul class="hotel-action-list">
+                {% for entry in admin_log %}
+                <li>
+                    {% if entry.is_deletion or not entry.get_admin_url %}
+                        {{ entry.object_repr }}
+                    {% else %}
+                        <a href="{{ entry.get_admin_url }}">{{ entry.object_repr }}</a>
+                    {% endif %}
+                    {% if entry.content_type %}<small>{{ entry.content_type.name|capfirst }}</small>{% endif %}
+                </li>
+                {% endfor %}
+            </ul>
+            {% else %}<p>{% translate 'None available' %}</p>{% endif %}
+        </div>
+        <div class="hotel-menu-section hotel-menu-account">
+            <h3>Account</h3>
+            {% if user.has_usable_password %}
+            <a class="hotel-menu-link" href="{% url 'admin:password_change' %}">{% translate 'Change password' %}</a>
+            {% endif %}
+            <div class="hotel-menu-theme">
+                <span>Color theme</span>
+                {% include "admin/color_theme_toggle.html" %}
+            </div>
+            <form method="post" action="{% url 'admin:logout' %}">
+                {% csrf_token %}
+                <button class="hotel-menu-logout" type="submit">{% translate 'Log out' %}</button>
+            </form>
+        </div>
+    </div>
+</details>
+{% endif %}
+{% endblock %}
+
+{% block nav-sidebar %}{% endblock %}
+
+{% block messages %}
+{{ block.super }}
+{% if has_permission and perms.customer.view_order %}
+{% include "customer/includes/order_alerts.html" %}
 {% endif %}
 {% endblock %}

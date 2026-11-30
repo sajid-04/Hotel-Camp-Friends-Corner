@@ -16,19 +16,29 @@
     {% recent_hotel_orders user as recent_hotel_orders_list %}
     <div class="hotel-orders-scroll">
         <table>
-            <thead><tr><th>Order</th><th>Customer</th><th>Type</th><th>Status</th><th>Total</th><th>Placed (India time)</th></tr></thead>
+            <thead><tr><th>Order</th><th>Customer</th><th>Type</th><th>Status</th><th>Total</th><th>Placed (India time)</th><th>Actions</th></tr></thead>
             <tbody>
             {% for order in recent_hotel_orders_list %}
-                <tr>
+                <tr data-order-id="{{ order.pk }}">
                     <td><a href="{% url 'admin:customer_order_change' order.pk %}">#{{ order.order_number }}</a></td>
                     <td>{{ order.customer_name }}</td>
                     <td>{{ order.get_fulfillment_display }}</td>
-                    <td>{{ order.get_status_display }}</td>
+                    <td data-order-status>{{ order.get_status_display }}</td>
                     <td>₹{{ order.total }}</td>
                     <td>{{ order.created_at|timezone:"Asia/Kolkata"|date:"d M Y H:i" }}</td>
+                    <td>
+                        <div class="hotel-order-actions">
+                            {% if order.status == 'new' and perms.customer.change_order %}
+                            <form method="post" action="{% url 'admin:customer_order_accept' order.pk %}" class="js-accept-order">
+                                {% csrf_token %}<button type="submit">Accept</button>
+                            </form>
+                            {% endif %}
+                            <a href="{% url 'admin:customer_order_print' order.pk %}">Print</a>
+                        </div>
+                    </td>
                 </tr>
             {% empty %}
-                <tr><td colspan="6">No orders yet.</td></tr>
+                <tr><td colspan="7">No orders yet.</td></tr>
             {% endfor %}
             </tbody>
         </table>
@@ -39,16 +49,4 @@
 {% endif %}
 {% endblock %}
 
-{% block sidebar %}
-<details class="hotel-admin-menu">
-    <summary><span aria-hidden="true">&#8942;</span> Manage hotel</summary>
-    <div class="hotel-admin-menu-content">
-        <div class="hotel-menu-links">
-            <a href="{% url 'home' %}">View website</a>
-            <a href="{% url 'menu' %}">View menu</a>
-        </div>
-        {% include "admin/app_list.html" with app_list=app_list show_changelinks=True %}
-        {{ block.super }}
-    </div>
-</details>
-{% endblock %}
+{% block sidebar %}{% endblock %}

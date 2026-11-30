@@ -59,6 +59,22 @@
             padding-top: 12px;
         }
 
+        .stock-label {
+            display: inline-block;
+            padding: 3px 8px;
+            border-radius: 6px;
+            background: #fbe8e3;
+            color: #983b2d;
+            font-size: 0.8rem;
+            font-weight: bold;
+            white-space: nowrap;
+        }
+
+        .menu-card h2 .stock-label {
+            margin-left: 8px;
+            vertical-align: middle;
+        }
+
         @media (max-width: 1000px) {
             .featured-grid {
                 grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -372,13 +388,14 @@
     <div class="menu-container" id="menuContainer">
         {% for category in menu_categories %}
         <div class="menu-card" data-tags="{{ category.tags }}">
-            <h2>{{ category.name }}</h2>
+            <h2>{{ category.name }}{% if not category.available %} <span class="stock-label">Out of stock</span>{% endif %}</h2>
             <ul>
                 {% for entry in category.visible_entries %}
                     {% for variant in entry.item.visible_variants %}
-                    <li>
+                    <li data-available="{% if category.available and entry.item.available and variant.available %}true{% else %}false{% endif %}">
                         <span>{{ variant.cart_name }}</span>
                         <span class="menu-price">₹{{ variant.price }}</span>
+                        {% if not category.available or not entry.item.available or not variant.available %}<span class="stock-label">Out of stock</span>{% endif %}
                     </li>
                     {% endfor %}
                 {% endfor %}
@@ -391,7 +408,7 @@
             <div class="featured-grid">
                 {% for card in featured_cards %}
                 <div class="featured-menu-card menu-card" data-tags="{{ card.tags }}"
-                     data-cart-name="{{ card.variant.cart_name }}">
+                     data-cart-name="{{ card.variant.cart_name }}" data-available="{{ card.available|yesno:'true,false' }}">
                     {% if card.item.featured_image %}
                     <img src="{% static card.item.featured_image %}"
                          alt="{{ card.item.featured_name|default:card.item.name }}"
@@ -401,6 +418,7 @@
                         <span class="featured-category">{{ card.item.featured_category }}</span>
                         <h3>{{ card.item.featured_name|default:card.item.name }}{% if card.variant.label %} - {{ card.variant.label }}{% endif %}</h3>
                         <div class="featured-price">₹{{ card.variant.price }}</div>
+                        {% if not card.available %}<span class="stock-label">Out of stock</span>{% endif %}
                     </div>
                 </div>
                 {% endfor %}
@@ -1107,6 +1125,10 @@ function createAddToCartButtons() {
 
     menuItems.forEach(function(item) {
 
+        if (item.dataset.available === "false") {
+            return;
+        }
+
         if (item.querySelector(".add-cart-button, .portion-options")) {
             return;
         }
@@ -1241,6 +1263,10 @@ function createAddToCartButtons() {
     const featuredCards = document.querySelectorAll(".featured-menu-card");
 
     featuredCards.forEach(function(card) {
+
+        if (card.dataset.available === "false") {
+            return;
+        }
 
         if (card.querySelector(".featured-cart-button")) {
             return;

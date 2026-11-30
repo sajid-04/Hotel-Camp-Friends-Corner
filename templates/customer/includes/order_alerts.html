@@ -1,0 +1,42 @@
+{% load static %}
+<link rel="stylesheet" href="{% static 'customer/order-alerts.css' %}">
+<div id="hotel-order-alerts" data-pending-url="{% url 'admin:customer_order_pending_alerts' %}">
+    <button type="button" id="hotel-open-order-alert" class="order-alert-trigger" hidden>
+        New orders <span id="hotel-order-alert-count"></span>
+    </button>
+    <p id="hotel-order-alert-status" class="order-alert-status" role="status" aria-live="polite" hidden></p>
+    <dialog id="hotel-order-dialog" class="order-alert-dialog" aria-modal="true" aria-labelledby="order-dialog-title" aria-describedby="order-dialog-summary">
+        <div class="order-dialog-header">
+            <p class="order-dialog-eyebrow">FRIENDS CORNER</p>
+            <h2 id="order-dialog-title">New order received</h2>
+            <p id="order-dialog-summary">Review and accept this order.</p>
+        </div>
+        <div class="order-dialog-content">
+            <div id="order-dialog-pending">
+                <div class="order-dialog-meta"><strong id="order-dialog-number"></strong><span id="order-dialog-type"></span></div>
+                <p>Customer: <strong id="order-dialog-customer"></strong></p>
+                <ul id="order-dialog-items"></ul>
+                <p class="order-dialog-total">Total <strong id="order-dialog-total"></strong></p>
+                <div class="order-dialog-actions">
+                    <form id="order-dialog-accept" class="js-accept-order" method="post">
+                        {% csrf_token %}<button type="submit">Accept order</button>
+                    </form>
+                    <a id="order-dialog-details" href="{% url 'admin:customer_order_changelist' %}">View order</a>
+                    <a id="order-dialog-print" href="{% url 'admin:customer_order_changelist' %}" target="_blank" rel="noopener">Print</a>
+                    <button type="button" id="order-dialog-later" class="order-dialog-later">Later</button>
+                </div>
+            </div>
+            <div id="order-dialog-accepted" hidden>
+                <div class="order-accepted-icon" aria-hidden="true">✓</div>
+                <p><strong id="order-accepted-number"></strong> is confirmed.</p>
+                <p>Print the order now, or find it in Orders whenever you are ready.</p>
+                <div class="order-dialog-actions">
+                    <a id="order-accepted-print" class="order-print-now" href="{% url 'admin:customer_order_changelist' %}" target="_blank" rel="noopener">Print order</a>
+                    <button type="button" id="order-accepted-later" class="order-dialog-later">Print later</button>
+                </div>
+            </div>
+            <p id="order-dialog-error" class="order-dialog-error" role="alert" hidden></p>
+        </div>
+    </dialog>
+</div>
+<script src="{% static 'customer/order-alerts.js' %}" defer></script>

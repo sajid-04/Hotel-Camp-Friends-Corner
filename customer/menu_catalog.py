@@ -22,17 +22,15 @@ def get_menu_catalog():
 
 
 def menu_context():
-    variants = MenuVariant.objects.filter(available=True).select_related("item")
-    entries = CategoryItem.objects.filter(item__available=True, item__variants__available=True).distinct().select_related("item").prefetch_related(
+    variants = MenuVariant.objects.select_related("item")
+    entries = CategoryItem.objects.select_related("item").prefetch_related(
         Prefetch("item__variants", queryset=variants, to_attr="visible_variants"),
     )
-    categories = MenuCategory.objects.filter(
-        available=True, entries__item__available=True, entries__item__variants__available=True,
-    ).distinct().prefetch_related(
+    categories = MenuCategory.objects.prefetch_related(
         Prefetch("entries", queryset=entries, to_attr="visible_entries"),
     )
     featured = MenuItem.objects.filter(
-        featured=True, available=True, category_entries__category__available=True,
+        featured=True, category_entries__isnull=False,
     ).distinct().prefetch_related(
         Prefetch("variants", queryset=variants, to_attr="visible_variants"),
         "categories",
@@ -43,6 +41,9 @@ def menu_context():
             featured_cards.append({
                 "item": item,
                 "variant": variant,
-                "tags": " ".join(category.tags for category in item.categories.all() if category.available),
+                "tags": " ".join(category.tags for category in item.categories.all()),
+                "available": item.available and variant.available and any(
+                    category.available for category in item.categories.all()
+                ),
             })
     return {"menu_categories": categories, "featured_cards": featured_cards}

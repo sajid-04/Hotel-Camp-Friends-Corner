@@ -1,0 +1,32 @@
+{% extends "admin/change_form.html" %}
+{% load tz %}
+
+{% block content_title %}{% endblock %}
+{% block content_subtitle %}{% endblock %}
+
+{% block content %}
+<section class="hotel-order-detail" data-order-id="{{ original.pk }}">
+    <div>
+        <p class="hotel-order-eyebrow">ORDER DETAILS</p>
+        <h1>Order #{{ original.order_number }}</h1>
+        <p>{{ original.customer_name }} · {{ original.get_fulfillment_display }} · {{ original.created_at|timezone:"Asia/Kolkata"|date:"d M Y H:i" }}</p>
+    </div>
+    <div class="hotel-order-summary">
+        <span class="hotel-order-status" data-order-status>{{ original.get_status_display }}</span>
+        <span>Total <strong>₹{{ original.total }}</strong></span>
+    </div>
+</section>
+{{ block.super }}
+{% endblock %}
+
+{% block object-tools-items %}
+<li><a href="{% url 'admin:customer_order_print' original.pk %}">Print order</a></li>
+{% if original.status == 'new' and has_change_permission %}
+<li>
+    <form method="post" action="{% url 'admin:customer_order_accept' original.pk %}" class="hotel-accept-form js-accept-order">
+        {% csrf_token %}<button type="submit">Accept order</button>
+    </form>
+</li>
+{% endif %}
+{{ block.super }}
+{% endblock %}

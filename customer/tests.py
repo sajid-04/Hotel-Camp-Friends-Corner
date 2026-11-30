@@ -3,12 +3,13 @@ from datetime import timedelta
 from decimal import Decimal
 from unittest.mock import patch
 
+from django.contrib.admin.models import LogEntry
 from django.contrib.auth.models import Permission, User
 from django.test import TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
-from .models import DeliveryBand, DeliverySettings, HotelSettings, MenuCategory, MenuItem, Order, OrderItem
+from .models import CategoryItem, DeliveryBand, DeliverySettings, HotelSettings, MenuCategory, MenuItem, MenuVariant, Order, OrderItem
 from .menu_catalog import get_menu_catalog
 from .views import get_driving_distance_km
 
@@ -338,15 +339,77 @@ class HotelManagementTests(TestCase):
 
         item.available = False
         item.save()
-        self.assertNotContains(self.client.get(reverse('menu')), 'Chicken Dum Biryani')
+        page = self.client.get(reverse('menu'))
+        self.assertContains(page, 'Chicken Dum Biryani')
+        self.assertContains(page, 'Out of stock')
+        card = next(card for card in page.context['featured_cards'] if card['item'].pk == item.pk)
+        self.assertFalse(card['available'])
         self.assertNotIn(item.name, get_menu_catalog())
+        self.client.post(reverse('checkout'), self.order_payload(
+            fulfillment='takeaway',
+            cart_data=json.dumps([{'name': item.name, 'price': 215, 'quantity': 1}]),
+        ))
+        self.assertEqual(Order.objects.count(), 1)
 
     def test_disabling_category_removes_its_items_from_checkout(self):
         category = MenuCategory.objects.get(name='DESSERTS')
         category.available = False
         category.save()
-        self.assertNotContains(self.client.get(reverse('menu')), 'Caramel Pudding')
+        page = self.client.get(reverse('menu'))
+        self.assertContains(page, 'Caramel Pudding')
+        self.assertContains(page, 'DESSERTS')
+        self.assertContains(page, 'Out of stock')
         self.assertNotIn('Caramel Pudding', get_menu_catalog())
+
+    def test_staff_can_set_stock_on_item_and_category_lists(self):
+        staff = User.objects.create_superuser('staff', 'staff@example.com', 'test-password')
+        self.client.force_login(staff)
+        item = MenuItem.objects.get(name='Chicken Dum Biryani')
+        category = MenuCategory.objects.get(name='DESSERTS')
+        for obj, changelist in (
+            (item, 'admin:customer_menuitem_changelist'),
+            (category, 'admin:customer_menucategory_changelist'),
+        ):
+            with self.subTest(model=changelist):
+                url = reverse(changelist) + '?q=' + obj.name.replace(' ', '+')
+                page = self.client.get(url)
+                self.assertContains(page, 'Out of stock')
+                for available in (False, True):
+                    data = {
+                        'form-TOTAL_FORMS': '1', 'form-INITIAL_FORMS': '1',
+                        'form-MIN_NUM_FORMS': '0', 'form-MAX_NUM_FORMS': '1000',
+                        'form-0-id': str(obj.pk), 'form-0-available': str(available),
+                        '_save': 'Save',
+                    }
+                    if isinstance(obj, MenuCategory):
+                        data['form-0-position'] = str(obj.position)
+                    response = self.client.post(url, data)
+                    self.assertEqual(response.status_code, 302)
+                    obj.refresh_from_db()
+                    self.assertEqual(obj.available, available)
+
+    def test_stock_respects_each_section_and_variant(self):
+        sold_out = MenuCategory.objects.create(name='Unavailable section', available=False)
+        stocked = MenuCategory.objects.create(name='Available section')
+        item = MenuItem.objects.create(name='Shared Dish', featured=True)
+        CategoryItem.objects.create(category=sold_out, item=item)
+        CategoryItem.objects.create(category=stocked, item=item)
+        variant = MenuVariant.objects.create(item=item, price=Decimal('90.00'))
+
+        page = self.client.get(reverse('menu'))
+        self.assertContains(page, 'Shared Dish')
+        self.assertContains(page, 'Unavailable section')
+        self.assertEqual(get_menu_catalog()['Shared Dish'], Decimal('90.00'))
+        card = next(card for card in page.context['featured_cards'] if card['item'].pk == item.pk)
+        self.assertTrue(card['available'])
+
+        variant.available = False
+        variant.save()
+        page = self.client.get(reverse('menu'))
+        self.assertContains(page, 'Shared Dish')
+        card = next(card for card in page.context['featured_cards'] if card['item'].pk == item.pk)
+        self.assertFalse(card['available'])
+        self.assertNotIn('Shared Dish', get_menu_catalog())
 
     @patch('customer.views.get_driving_distance_km', return_value=3.25)
     def test_admin_delivery_rate_is_used_for_quote_and_order(self, route):
@@ -433,16 +496,38 @@ class HotelManagementTests(TestCase):
     def test_admin_management_sections_are_inside_closed_menu(self):
         staff = User.objects.create_superuser('staff', 'staff@example.com', 'test-password')
         self.client.force_login(staff)
-        response = self.client.get(reverse('admin:index'))
-        html = response.content.decode()
-        before_menu, menu = html.split('<details class="hotel-admin-menu">', 1)
-        menu, after_menu = menu.split('</details>', 1)
-        self.assertIn('Recent orders', before_menu)
-        self.assertIn('Manage hotel', menu)
-        self.assertIn(reverse('admin:customer_menuitem_changelist'), menu)
-        self.assertIn(reverse('admin:auth_user_changelist'), menu)
-        self.assertIn('Recent actions', menu)
-        self.assertNotIn(reverse('admin:customer_menuitem_changelist'), before_menu + after_menu)
+        for page in ('admin:index', 'admin:customer_order_changelist'):
+            with self.subTest(page=page):
+                response = self.client.get(reverse(page))
+                html = response.content.decode()
+                before_menu, menu = html.split('<details class="hotel-admin-menu">', 1)
+                menu, after_menu = menu.split('</details>', 1)
+                self.assertIn('Manage your hotel', menu)
+                self.assertIn(reverse('admin:customer_menuitem_changelist'), menu)
+                self.assertIn(reverse('admin:auth_user_changelist'), menu)
+                self.assertIn(reverse('admin:password_change'), menu)
+                self.assertIn(reverse('admin:logout'), menu)
+                self.assertIn('Recent actions', menu)
+                self.assertNotIn(reverse('admin:customer_menuitem_changelist'), before_menu + after_menu)
+                self.assertNotIn('id="nav-sidebar"', html)
+                if page == 'admin:index':
+                    self.assertIn('Recent orders', after_menu)
+
+    def test_admin_login_does_not_show_management_menu(self):
+        self.client.logout()
+        response = self.client.get(reverse('admin:login'))
+        self.assertNotContains(response, 'hotel-menu-toggle')
+        self.assertContains(response, 'Log in')
+
+    def test_admin_menu_logout_ends_staff_session(self):
+        staff = User.objects.create_superuser('staff', 'staff@example.com', 'test-password')
+        self.client.force_login(staff)
+        response = self.client.post(reverse('admin:logout'))
+        self.assertEqual(response.status_code, 200)
+        self.assertRedirects(
+            self.client.get(reverse('admin:index')),
+            reverse('admin:login') + '?next=' + reverse('admin:index'),
+        )
 
     def test_admin_home_hides_orders_without_order_permission(self):
         Order.objects.create(
@@ -505,6 +590,132 @@ class HotelManagementTests(TestCase):
         self.assertEqual(order.status, Order.Status.CONFIRMED)
         self.assertEqual(self.client.get(reverse('admin:customer_order_delete', args=[order.pk])).status_code, 403)
 
+    def test_new_checkout_appears_in_alerts_and_can_be_accepted(self):
+        response = self.client.post(reverse('checkout'), self.order_payload(fulfillment='takeaway'))
+        order = Order.objects.get()
+        self.assertRedirects(response, reverse('order_confirmation', args=[order.pk]))
+        staff = User.objects.create_superuser('staff', 'staff@example.com', 'test-password')
+        self.client.force_login(staff)
+        alert_url = reverse('admin:customer_order_pending_alerts')
+        alert = self.client.get(alert_url).json()
+        self.assertEqual(alert['pending_ids'], [order.pk])
+        self.assertEqual(alert['next_order']['number'], order.order_number)
+        self.assertTrue(alert['next_order']['can_accept'])
+        self.assertTrue(alert['next_order']['items'])
+        page = self.client.get(reverse('admin:index'))
+        self.assertContains(page, 'hotel-order-dialog')
+        self.assertContains(page, reverse('admin:customer_order_accept', args=[order.pk]))
+        self.assertContains(page, reverse('admin:customer_order_print', args=[order.pk]))
+        self.assertContains(self.client.get(reverse('hotel_dashboard')), 'hotel-order-dialog')
+        response = self.client.post(reverse('admin:customer_order_accept', args=[order.pk]))
+        self.assertRedirects(response, reverse('admin:customer_order_change', args=[order.pk]))
+        order.refresh_from_db()
+        self.assertEqual(order.status, Order.Status.CONFIRMED)
+        self.assertEqual(self.client.get(alert_url).json(), {'pending_ids': [], 'next_order': None})
+        self.assertTrue(LogEntry.objects.filter(user=staff, object_id=str(order.pk)).exists())
+        self.client.force_login(self.customer)
+        self.assertContains(self.client.get(reverse('my_orders')), 'Confirmed')
+
+    def test_accept_only_changes_new_orders(self):
+        staff = User.objects.create_superuser('staff', 'staff@example.com', 'test-password')
+        self.client.force_login(staff)
+        for status in (Order.Status.CONFIRMED, Order.Status.CANCELLED, Order.Status.COMPLETED):
+            with self.subTest(status=status):
+                order = Order.objects.create(
+                    customer=self.customer, customer_name='Test Customer', mobile='9876543210',
+                    fulfillment=Order.Fulfillment.TAKEAWAY, subtotal=100, delivery_charge=0,
+                    total=100, status=status,
+                )
+                url = reverse('admin:customer_order_accept', args=[order.pk])
+                self.assertEqual(self.client.get(url).status_code, 405)
+                response = self.client.post(url, follow=True)
+                self.assertContains(response, 'is no longer new and was not changed')
+                order.refresh_from_db()
+                self.assertEqual(order.status, status)
+                self.assertFalse(LogEntry.objects.filter(object_id=str(order.pk)).exists())
+
+    def test_popup_accept_returns_conflict_if_already_handled(self):
+        order = Order.objects.create(
+            customer=self.customer, customer_name='Test Customer', mobile='9876543210',
+            fulfillment=Order.Fulfillment.TAKEAWAY, subtotal=100, delivery_charge=0, total=100,
+        )
+        staff = User.objects.create_superuser('staff', 'staff@example.com', 'test-password')
+        self.client.force_login(staff)
+        url = reverse('admin:customer_order_accept', args=[order.pk])
+        response = self.client.post(url, HTTP_ACCEPT='application/json')
+        self.assertEqual(response.json(), {
+            'accepted': True,
+            'order': {
+                'id': order.pk,
+                'number': order.order_number,
+                'print_url': reverse('admin:customer_order_print', args=[order.pk]),
+            },
+        })
+        response = self.client.post(url, HTTP_ACCEPT='application/json')
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(response.json(), {'accepted': False})
+        self.assertEqual(LogEntry.objects.filter(user=staff, object_id=str(order.pk)).count(), 1)
+
+    def test_order_detail_has_grouped_information_and_print_action(self):
+        order = Order.objects.create(
+            customer=self.customer, customer_name='Test Customer', mobile='9876543210',
+            fulfillment=Order.Fulfillment.TAKEAWAY, subtotal=100, delivery_charge=0, total=100,
+        )
+        staff = User.objects.create_superuser('staff', 'staff@example.com', 'test-password')
+        self.client.force_login(staff)
+        page = self.client.get(reverse('admin:customer_order_change', args=[order.pk]))
+        for text in ('Customer and order', 'Delivery details', 'Payment summary', 'Order history', 'Accept order'):
+            self.assertContains(page, text)
+        self.assertContains(page, reverse('admin:customer_order_print', args=[order.pk]))
+
+    def test_order_alert_accept_and_print_permissions(self):
+        order = Order.objects.create(
+            customer=self.customer, customer_name='Private Customer', mobile='9876543210',
+            fulfillment=Order.Fulfillment.DELIVERY, address='House 10', city='Belagavi',
+            pincode='590001', landmark='Near park', delivery_distance_km=Decimal('2.50'),
+            subtotal=100, delivery_charge=20, total=120,
+        )
+        OrderItem.objects.create(order=order, name='Test Dish', quantity=2, unit_price=50)
+        viewer = User.objects.create_user('viewer', password='test-password', is_staff=True)
+        viewer.user_permissions.add(Permission.objects.get(codename='view_order', content_type__app_label='customer'))
+        alerts = reverse('admin:customer_order_pending_alerts')
+        accept = reverse('admin:customer_order_accept', args=[order.pk])
+        receipt = reverse('admin:customer_order_print', args=[order.pk])
+        self.client.force_login(viewer)
+        alert = self.client.get(alerts).json()
+        self.assertEqual(alert['pending_ids'], [order.pk])
+        self.assertFalse(alert['next_order']['can_accept'])
+        self.assertContains(self.client.get(reverse('admin:customer_order_changelist'), {'status__exact': 'new'}), order.order_number)
+        self.assertEqual(self.client.post(accept).status_code, 403)
+        page = self.client.get(receipt)
+        for text in ('Private Customer', 'House 10', 'Near park', 'Test Dish', '₹120.00'):
+            self.assertContains(page, text)
+        order.refresh_from_db()
+        self.assertEqual(order.status, Order.Status.NEW)
+
+        other = User.objects.create_user('other', password='test-password', is_staff=True)
+        self.client.force_login(other)
+        self.assertEqual(self.client.get(alerts).status_code, 403)
+        self.assertEqual(self.client.post(accept).status_code, 403)
+        self.assertEqual(self.client.get(receipt).status_code, 403)
+        self.client.logout()
+        self.assertEqual(self.client.get(receipt).status_code, 302)
+
+    def test_accept_requires_csrf_token(self):
+        from django.test import Client
+
+        order = Order.objects.create(
+            customer=self.customer, customer_name='Test Customer', mobile='9876543210',
+            fulfillment=Order.Fulfillment.TAKEAWAY, subtotal=100, delivery_charge=0, total=100,
+        )
+        staff = User.objects.create_superuser('staff', 'staff@example.com', 'test-password')
+        client = Client(enforce_csrf_checks=True)
+        client.force_login(staff)
+        response = client.post(reverse('admin:customer_order_accept', args=[order.pk]))
+        self.assertEqual(response.status_code, 403)
+        order.refresh_from_db()
+        self.assertEqual(order.status, Order.Status.NEW)
+
     @patch('customer.views.get_menu_catalog', side_effect=ValueError('conflict'))
     def test_conflicting_menu_blocks_checkout(self, catalog):
         with self.assertLogs('customer.views', level='ERROR'):
@@ -517,7 +728,7 @@ class HotelManagementTests(TestCase):
         self.client.force_login(staff)
         category = MenuCategory.objects.get(name='DESSERTS')
         response = self.client.post(reverse('admin:customer_menuitem_add'), {
-            'name': 'New Dessert', 'available': 'on', 'featured_position': '0',
+            'name': 'New Dessert', 'available': 'True', 'featured_position': '0',
             'variants-TOTAL_FORMS': '1', 'variants-INITIAL_FORMS': '0',
             'variants-MIN_NUM_FORMS': '1', 'variants-MAX_NUM_FORMS': '1000',
             'variants-0-label': '', 'variants-0-price': '99.00',

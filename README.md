@@ -50,17 +50,39 @@ for order summaries and links to `/admin/`. The dashboard requires the
 the corresponding Django admin permissions. A superuser has all permissions.
 Give other staff only the model and inline permissions needed for their work.
 The branded admin home shows the latest five orders to staff with order-view
-permission and links to all orders and the order report. Open **Manage hotel**
-to find the other administration options, recent actions, website and menu.
+permission and links to all orders and the order report. Open the top-right
+hamburger menu for administration, recent actions, account settings, website
+and menu. The menu shows only the sections permitted for the signed-in staff.
 Menu, settings and orders use the same database as the customer-facing site.
 
 In the admin, manage menu items and their variants, category assignments,
 availability, and featured details; change hotel contact information, hours,
 restaurant coordinates and the special banner; and update order statuses.
+On the Menu items and Menu categories admin lists, select **Available** or
+**Out of stock** and save. Unavailable dishes and sections remain visible to
+customers but cannot be added from that section or purchased. A dish assigned
+to another available section remains orderable there. Individual variants can
+also be disabled from the item edit screen.
 Order details are preserved and cannot be deleted through the admin. Featured
 images use paths under the project's static files: new photos must be added to
 the project and deployed, or durable media storage must be configured before
 offering uploads.
+
+Staff with order-view permission see a centered popup for pending orders on
+admin pages and the hotel dashboard. Open the floating **New orders** button to
+revisit an alert dismissed with **Later**. Open pages check about every five
+seconds; once an order is accepted, other devices close its popup on their
+next check. Mobile browsers may suspend background tabs, so alerts do not
+work reliably when the page or browser is closed or the device is asleep.
+This is not a background push service. Pending orders are shown when staff
+return. If the check fails, the page displays an error.
+
+Staff with order-change permission can **Accept** a new order, changing it to
+Confirmed. After acceptance, choose **Print order** or **Print later**; pending
+orders can then appear, and accepted orders remain accessible under Orders.
+An order already handled by someone else is not changed. The print page opens
+the browser's print dialog using its **Print** button. Staff with order-view
+permission can print without changing the order.
 
 Delivery bands specify the inclusive maximum driving distance and charge.
 Distances beyond the last band use the separate beyond-band charge; the optional
