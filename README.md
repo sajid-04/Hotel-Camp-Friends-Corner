@@ -50,8 +50,9 @@ for order summaries and links to `/admin/`. The dashboard requires the
 the corresponding Django admin permissions. A superuser has all permissions.
 Give other staff only the model and inline permissions needed for their work.
 The branded admin home shows the latest five orders to staff with order-view
-permission and links to the order report, public website and menu. Menu,
-settings and orders use the same database as the customer-facing site.
+permission and links to all orders and the order report. Open **Manage hotel**
+to find the other administration options, recent actions, website and menu.
+Menu, settings and orders use the same database as the customer-facing site.
 
 In the admin, manage menu items and their variants, category assignments,
 availability, and featured details; change hotel contact information, hours,

@@ -430,6 +430,20 @@ class HotelManagementTests(TestCase):
         self.assertNotContains(response, 'Customer 0')
         self.assertContains(response, 'Customer 5')
 
+    def test_admin_management_sections_are_inside_closed_menu(self):
+        staff = User.objects.create_superuser('staff', 'staff@example.com', 'test-password')
+        self.client.force_login(staff)
+        response = self.client.get(reverse('admin:index'))
+        html = response.content.decode()
+        before_menu, menu = html.split('<details class="hotel-admin-menu">', 1)
+        menu, after_menu = menu.split('</details>', 1)
+        self.assertIn('Recent orders', before_menu)
+        self.assertIn('Manage hotel', menu)
+        self.assertIn(reverse('admin:customer_menuitem_changelist'), menu)
+        self.assertIn(reverse('admin:auth_user_changelist'), menu)
+        self.assertIn('Recent actions', menu)
+        self.assertNotIn(reverse('admin:customer_menuitem_changelist'), before_menu + after_menu)
+
     def test_admin_home_hides_orders_without_order_permission(self):
         Order.objects.create(
             customer=self.customer, customer_name='Private Customer', mobile='9876543210',
@@ -441,6 +455,15 @@ class HotelManagementTests(TestCase):
         self.assertNotContains(response, 'Recent orders')
         self.assertNotContains(response, 'Private Customer')
         self.assertNotContains(response, reverse('hotel_dashboard'))
+
+    def test_management_menu_respects_staff_permissions(self):
+        staff = User.objects.create_user('menu-staff', password='test-password', is_staff=True)
+        staff.user_permissions.add(Permission.objects.get(codename='view_menuitem', content_type__app_label='customer'))
+        self.client.force_login(staff)
+        response = self.client.get(reverse('admin:index'))
+        self.assertContains(response, reverse('admin:customer_menuitem_changelist'))
+        self.assertNotContains(response, reverse('admin:customer_order_changelist'))
+        self.assertNotContains(response, reverse('admin:auth_user_changelist'))
 
     def test_dashboard_excludes_cancelled_order_value(self):
         staff = User.objects.create_superuser('staff', 'staff@example.com', 'test-password')

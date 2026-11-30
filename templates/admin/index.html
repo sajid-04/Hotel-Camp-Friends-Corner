@@ -1,24 +1,17 @@
 {% extends "admin/index.html" %}
 {% load hotel_admin tz %}
 
+{% block coltype %}colM{% endblock %}
+
 {% block content %}
-<section class="hotel-welcome" aria-labelledby="hotel-welcome-title">
-    <p class="hotel-eyebrow">FRIENDS CORNER</p>
-    <h2 id="hotel-welcome-title">Welcome to your hotel dashboard</h2>
-    <p>Manage your menu, delivery settings and orders in one place.</p>
-    <div class="hotel-quick-links">
-        <a href="{% url 'home' %}">View website</a>
-        <a href="{% url 'menu' %}">View menu</a>
-        {% if perms.customer.view_order %}
-        <a href="{% url 'hotel_dashboard' %}">Order reports</a>
-        {% endif %}
-    </div>
-</section>
 {% if perms.customer.view_order %}
 <section class="hotel-recent-orders" aria-labelledby="hotel-orders-title">
     <div class="hotel-section-heading">
         <h2 id="hotel-orders-title">Recent orders</h2>
-        <a href="{% url 'admin:customer_order_changelist' %}">View all orders</a>
+        <div class="hotel-order-links">
+            <a href="{% url 'admin:customer_order_changelist' %}">View all orders</a>
+            <a href="{% url 'hotel_dashboard' %}">Order reports</a>
+        </div>
     </div>
     {% recent_hotel_orders user as recent_hotel_orders_list %}
     <div class="hotel-orders-scroll">
@@ -41,6 +34,21 @@
         </table>
     </div>
 </section>
+{% else %}
+<p>You do not have permission to view orders.</p>
 {% endif %}
-{{ block.super }}
+{% endblock %}
+
+{% block sidebar %}
+<details class="hotel-admin-menu">
+    <summary><span aria-hidden="true">&#8942;</span> Manage hotel</summary>
+    <div class="hotel-admin-menu-content">
+        <div class="hotel-menu-links">
+            <a href="{% url 'home' %}">View website</a>
+            <a href="{% url 'menu' %}">View menu</a>
+        </div>
+        {% include "admin/app_list.html" with app_list=app_list show_changelinks=True %}
+        {{ block.super }}
+    </div>
+</details>
 {% endblock %}
