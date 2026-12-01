@@ -1,4 +1,6 @@
 import json
+from base64 import b64decode
+from xml.etree import ElementTree
 from datetime import timedelta
 from decimal import Decimal
 from unittest.mock import patch
@@ -715,6 +717,48 @@ class HotelManagementTests(TestCase):
         self.assertEqual(response.status_code, 403)
         order.refresh_from_db()
         self.assertEqual(order.status, Order.Status.NEW)
+
+    def test_delivery_receipt_includes_saved_pin_qr_and_bill(self):
+        order = Order.objects.create(
+            customer=self.customer, customer_name='Delivery Customer', mobile='9876543210',
+            fulfillment=Order.Fulfillment.DELIVERY, address='House 10', city='Belagavi',
+            pincode='590001', latitude=Decimal('15.860000'), longitude=Decimal('74.500000'),
+            subtotal=150, delivery_charge=25, total=175,
+        )
+        OrderItem.objects.create(order=order, name='Test Dish', quantity=3, unit_price=50)
+        staff = User.objects.create_superuser('staff', 'staff@example.com', 'test-password')
+        self.client.force_login(staff)
+        response = self.client.get(reverse('admin:customer_order_print', args=[order.pk]))
+        for text in ('Friends Corner', 'Test Dish', 'Subtotal', 'Delivery cost', '₹150.00',
+                     '₹25.00', '₹175.00', 'House 10', 'Scan for delivery location'):
+            self.assertContains(response, text)
+        self.assertEqual(
+            response.context['location_url'],
+            'https://www.google.com/maps/search/?api=1&query=15.860000,74.500000',
+        )
+        svg = ElementTree.fromstring(b64decode(response.context['location_qr']))
+        self.assertEqual(svg.tag, '{http://www.w3.org/2000/svg}svg')
+        self.assertIsNotNone(svg.find('{http://www.w3.org/2000/svg}path'))
+        self.assertContains(response, 'data:image/svg+xml;base64,')
+
+    def test_receipt_omits_qr_without_delivery_pin_including_zero_coordinates(self):
+        staff = User.objects.create_superuser('staff', 'staff@example.com', 'test-password')
+        self.client.force_login(staff)
+        for fulfillment, latitude, longitude, has_qr, warning in (
+            (Order.Fulfillment.TAKEAWAY, Decimal('15'), Decimal('74'), False, False),
+            (Order.Fulfillment.DELIVERY, None, Decimal('74'), False, True),
+            (Order.Fulfillment.DELIVERY, Decimal('15'), None, False, True),
+            (Order.Fulfillment.DELIVERY, Decimal('0'), Decimal('0'), True, False),
+        ):
+            with self.subTest(fulfillment=fulfillment, latitude=latitude, longitude=longitude):
+                order = Order.objects.create(
+                    customer=self.customer, customer_name='Customer', mobile='9876543210',
+                    fulfillment=fulfillment, latitude=latitude, longitude=longitude,
+                    subtotal=100, delivery_charge=0, total=100,
+                )
+                response = self.client.get(reverse('admin:customer_order_print', args=[order.pk]))
+                self.assertEqual(bool(response.context['location_qr']), has_qr)
+                self.assertEqual('No pinned location saved.' in response.content.decode(), warning)
 
     @patch('customer.views.get_menu_catalog', side_effect=ValueError('conflict'))
     def test_conflicting_menu_blocks_checkout(self, catalog):

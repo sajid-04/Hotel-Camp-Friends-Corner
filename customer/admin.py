@@ -1,3 +1,9 @@
+from base64 import b64encode
+from io import BytesIO
+
+import qrcode
+from qrcode.image.svg import SvgPathImage
+
 from django.contrib import admin
 from django.contrib import messages
 from django import forms
@@ -202,7 +208,19 @@ class OrderAdmin(admin.ModelAdmin):
         order = get_object_or_404(Order.objects.prefetch_related("items"), pk=order_id)
         if not self.has_view_or_change_permission(request, order):
             raise PermissionDenied
-        return render(request, "admin/customer/order/print_order.html", {"order": order})
+        location_url = None
+        location_qr = None
+        if order.fulfillment == Order.Fulfillment.DELIVERY and order.latitude is not None and order.longitude is not None:
+            location_url = f"https://www.google.com/maps/search/?api=1&query={order.latitude},{order.longitude}"
+            image = qrcode.make(location_url, image_factory=SvgPathImage, border=4)
+            output = BytesIO()
+            image.save(output)
+            location_qr = b64encode(output.getvalue()).decode("ascii")
+        return render(request, "admin/customer/order/print_order.html", {
+            "order": order,
+            "location_url": location_url,
+            "location_qr": location_qr,
+        })
 
     @admin.display(description="Pinned delivery location")
     def pinned_location(self, order):

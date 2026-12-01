@@ -80,9 +80,40 @@ return. If the check fails, the page displays an error.
 Staff with order-change permission can **Accept** a new order, changing it to
 Confirmed. After acceptance, choose **Print order** or **Print later**; pending
 orders can then appear, and accepted orders remain accessible under Orders.
-An order already handled by someone else is not changed. The print page opens
-the browser's print dialog using its **Print** button. Staff with order-view
+An order already handled by someone else is not changed. Staff with order-view
 permission can print without changing the order.
+
+### Thermal receipts (58 mm / 80 mm)
+
+The receipt page has a compact black-and-white layout with the hotel name, order
+items and quantities, subtotal, delivery cost and final total. Delivery orders
+also include the address and a QR code opening the customer's saved pin in
+Google Maps. The QR image is generated locally by the server, without an
+external QR service or Maps API request. Orders missing a pin show a warning
+instead; takeaway receipts never include a location QR.
+
+Choose **Print order**, select **58 mm** or **80 mm**, then **Print receipt**.
+Choose the thermal printer in the system dialog. In its driver/settings select
+the matching roll width, 100% scale, no headers/footers and roll/receipt paper.
+The receipt uses 48 mm / 72 mm printable content widths respectively. Actual
+paper length, feed and cutter behavior are controlled by the printer driver;
+use its roll-paper/shortest-page settings rather than A4.
+
+- **Windows USB:** install the driver for the exact Epson model, connect the
+  printer, and confirm a Windows test page works before choosing it in the
+  browser print dialog.
+- **Windows Bluetooth:** requires a model and driver supporting Bluetooth
+  printing. Pairing alone is not sufficient.
+- **Android:** requires a print service supporting the exact printer and
+  USB/Bluetooth transport. Some Epson POS models work only with their vendor
+  SDK/app, not Android's system print dialog. If the printer is not listed,
+  this browser workflow cannot send to it.
+
+This is system-dialog printing, not silent/direct ESC/POS printing. The hosted
+website cannot attach to arbitrary local USB/Bluetooth printers. Confirm the
+Epson model, roll width and Android compatibility before implementing a
+model-specific native app or authenticated local print bridge. No printer
+connection or physical print success is inferred from opening/closing the dialog.
 
 Delivery bands specify the inclusive maximum driving distance and charge.
 Distances beyond the last band use the separate beyond-band charge; the optional

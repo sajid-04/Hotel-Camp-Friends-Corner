@@ -1,4 +1,4 @@
-{% load tz %}
+{% load tz static %}
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -6,43 +6,104 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Order #{{ order.order_number }} | Friends Corner</title>
     <style>
-        body { max-width: 720px; margin: 24px auto; padding: 0 16px; font: 16px/1.5 Arial, sans-serif; color: #222; }
-        h1 { color: #123047; }
-        table { width: 100%; border-collapse: collapse; }
-        th, td { padding: 8px; border-bottom: 1px solid #ccc; text-align: left; }
-        .amount { text-align: right; white-space: nowrap; }
-        .controls { display: flex; gap: 12px; margin-bottom: 20px; }
-        button, .controls a { padding: 10px 16px; border: 0; border-radius: 6px; background: #123047; color: #fff; font: inherit; text-decoration: none; cursor: pointer; }
-        @media print { .controls { display: none; } body { margin: 0; padding: 0; } }
+        * { box-sizing: border-box; }
+        body { margin: 0; background: #f2f0e9; color: #000; font: 12px/1.35 Arial, sans-serif; }
+        .controls { max-width: 640px; margin: 24px auto; padding: 18px; font-size: 15px; }
+        .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+        button, .controls a, select { padding: 10px 12px; border: 1px solid #123047; border-radius: 6px; font: inherit; }
+        button, .controls a { background: #123047; color: #fff; text-decoration: none; cursor: pointer; }
+        .controls p { margin-bottom: 0; }
+        .receipt { width: 58mm; margin: 0 auto 24px; padding: 4mm 5mm 6mm; background: #fff; overflow-wrap: anywhere; }
+        body.wide .receipt { width: 80mm; padding-right: 4mm; padding-left: 4mm; }
+        header, .location, footer { text-align: center; }
+        h1 { margin: 0 0 2mm; font-size: 17px; line-height: 1.15; }
+        h2 { margin: 1mm 0; font-size: 13px; }
+        p { margin: 2mm 0; }
+        .rule { border-top: 1px dashed #000; margin-top: 2mm; padding-top: 2mm; }
+        table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+        th, td { padding: 1.5mm 0; vertical-align: top; text-align: left; }
+        thead { border-top: 1px dashed #000; border-bottom: 1px dashed #000; }
+        .qty { width: 7mm; text-align: center; }
+        .amount { width: 17mm; text-align: right; white-space: nowrap; }
+        .unit-price { display: block; font-size: 10px; }
+        .totals { border-top: 1px dashed #000; margin-top: 2mm; padding-top: 1mm; }
+        .totals p { display: flex; justify-content: space-between; gap: 2mm; }
+        .totals span:last-child { white-space: nowrap; }
+        .grand-total { border-top: 1px solid #000; padding-top: 2mm; font-size: 15px; font-weight: bold; }
+        .location img { display: block; width: 33mm; height: 33mm; margin: 1mm auto; }
+        .location a { color: #000; text-decoration: none; }
+        .location, .totals, header, tr { break-inside: avoid; }
+        @page { size: auto; margin: 0; }
+        @media print {
+            html, body { margin: 0; padding: 0; background: #fff; }
+            .controls { display: none; }
+            .receipt { margin: 0; }
+        }
     </style>
+    <script src="{% static 'customer/receipt-print.js' %}" defer></script>
 </head>
 <body>
-    <div class="controls">
-        <button type="button" onclick="window.print()">Print</button>
-        <a href="{% url 'admin:customer_order_change' order.pk %}">Back to order</a>
-    </div>
-    <h1>Hotel Camp Friends Corner</h1>
-    <h2>Order #{{ order.order_number }}</h2>
-    <p>{{ order.created_at|timezone:"Asia/Kolkata"|date:"d M Y H:i" }} (India time)<br>
-       <strong>{{ order.get_fulfillment_display }}</strong> · {{ order.get_status_display }}</p>
-    <p><strong>Customer:</strong> {{ order.customer_name }}<br><strong>Phone:</strong> {{ order.mobile }}</p>
-    {% if order.fulfillment == 'delivery' %}
-    <p><strong>Delivery address:</strong><br>
-       {{ order.address }}{% if order.landmark %}, {{ order.landmark }}{% endif %}<br>
-       {{ order.city }} - {{ order.pincode }}<br>
-       Distance: {{ order.delivery_distance_km|floatformat:2 }} km</p>
-    {% endif %}
-    <table>
-        <thead><tr><th>Item</th><th>Qty</th><th class="amount">Price</th><th class="amount">Total</th></tr></thead>
-        <tbody>
-        {% for item in order.items.all %}
-        <tr><td>{{ item.name }}</td><td>{{ item.quantity }}</td><td class="amount">₹{{ item.unit_price|floatformat:2 }}</td><td class="amount">₹{{ item.line_total|floatformat:2 }}</td></tr>
-        {% endfor %}
-        <tr><th colspan="3">Subtotal</th><td class="amount">₹{{ order.subtotal|floatformat:2 }}</td></tr>
-        <tr><th colspan="3">Delivery</th><td class="amount">₹{{ order.delivery_charge|floatformat:2 }}</td></tr>
-        <tr><th colspan="3">Total</th><td class="amount"><strong>₹{{ order.total|floatformat:2 }}</strong></td></tr>
-        </tbody>
-    </table>
-    <p><strong>Payment:</strong> {% if order.fulfillment == 'takeaway' %}Cash on collection{% else %}Cash on delivery{% endif %}</p>
+    <section class="controls" aria-label="Receipt printing">
+        <div class="actions">
+            <label for="paper-width">Paper</label>
+            <select id="paper-width">
+                <option value="58">58 mm</option>
+                <option value="80">80 mm</option>
+            </select>
+            <button type="button" id="print-receipt">Print receipt</button>
+            <a href="{% url 'admin:customer_order_change' order.pk %}">Back to order</a>
+        </div>
+        <p>Select the matching roll width, then choose your installed thermal printer in the print dialog.
+            Set the same paper width in printer settings, scale to 100%, and turn off headers and footers.</p>
+        <p>USB/Bluetooth printing requires a compatible printer driver or print service.
+            Connecting Bluetooth alone does not make a printer available to the browser.</p>
+        <p id="print-error" role="alert" hidden></p>
+    </section>
+    <main class="receipt" aria-label="Order receipt">
+        <header>
+            <h1>Hotel Camp<br>Friends Corner</h1>
+            <h2>Order #{{ order.order_number }}</h2>
+            <p>{{ order.created_at|timezone:"Asia/Kolkata"|date:"d M Y H:i" }} IST<br>
+                <strong>{{ order.get_fulfillment_display|upper }}</strong></p>
+        </header>
+        <p class="rule"><strong>{{ order.customer_name }}</strong><br>Phone: {{ order.mobile }}</p>
+        <table>
+            <thead><tr><th scope="col">Item</th><th scope="col" class="qty">Qty</th><th scope="col" class="amount">Rs.</th></tr></thead>
+            <tbody>
+                {% for item in order.items.all %}
+                <tr>
+                    <td>{{ item.name }}<small class="unit-price">@ Rs. {{ item.unit_price|floatformat:2 }}</small></td>
+                    <td class="qty">{{ item.quantity }}</td>
+                    <td class="amount">{{ item.line_total|floatformat:2 }}</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+        <section class="totals" aria-label="Bill totals">
+            <p><span>Subtotal</span><span>₹{{ order.subtotal|floatformat:2 }}</span></p>
+            <p><span>Delivery cost</span><span>₹{{ order.delivery_charge|floatformat:2 }}</span></p>
+            <p class="grand-total"><span>TOTAL</span><span>₹{{ order.total|floatformat:2 }}</span></p>
+        </section>
+        <p>Payment: {% if order.fulfillment == 'takeaway' %}Cash on collection{% else %}Cash on delivery{% endif %}</p>
+        {% if order.fulfillment == 'delivery' %}
+        <section class="rule" aria-label="Delivery details">
+            <strong>Deliver to</strong>
+            <p>{{ order.address }}{% if order.landmark %}, {{ order.landmark }}{% endif %}<br>
+                {{ order.city }} - {{ order.pincode }}</p>
+            {% if order.delivery_distance_km is not None %}<p>Distance: {{ order.delivery_distance_km|floatformat:2 }} km</p>{% endif %}
+            <div class="location">
+                {% if location_qr %}
+                <a href="{{ location_url }}" target="_blank" rel="noopener">
+                    <img src="data:image/svg+xml;base64,{{ location_qr }}" alt="QR code for the pinned delivery location">
+                </a>
+                <strong>Scan for delivery location</strong>
+                {% else %}
+                <strong>No pinned location saved. Confirm the address with the customer.</strong>
+                {% endif %}
+            </div>
+        </section>
+        {% endif %}
+        <footer class="rule">Thank you! Visit again.</footer>
+    </main>
 </body>
 </html>
