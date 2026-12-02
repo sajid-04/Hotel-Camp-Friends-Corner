@@ -195,6 +195,7 @@ class Order(models.Model):
         null=True, blank=True,
     )
     dining_table = models.ForeignKey(DiningTable, on_delete=models.SET_NULL, null=True, blank=True)
+    table_open = models.BooleanField(default=False, editable=False)
     table_label = models.CharField(max_length=120, blank=True)
     kitchen_notes = models.CharField(max_length=500, blank=True)
     counter_request_id = models.UUIDField(null=True, blank=True, unique=True, editable=False)
@@ -223,9 +224,27 @@ class Order(models.Model):
 
     class Meta:
         ordering = ("-created_at",)
+        constraints = [
+            models.UniqueConstraint(
+                fields=("dining_table",), condition=models.Q(table_open=True),
+                name="one_open_order_per_table",
+            ),
+        ]
 
     def __str__(self):
         return f"#{self.order_number} - {self.customer_name}"
+
+
+class OrderBatch(models.Model):
+    order = models.ForeignKey(Order, on_delete=models.CASCADE, related_name="batches")
+    request_id = models.UUIDField(unique=True, editable=False)
+    fingerprint = models.CharField(max_length=64, editable=False)
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    kitchen_notes = models.CharField(max_length=500, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ("created_at", "pk")
 
 
 class OrderItem(models.Model):
@@ -236,6 +255,7 @@ class OrderItem(models.Model):
         related_name="items",
     )
     name = models.CharField(max_length=255)
+    batch = models.ForeignKey(OrderBatch, on_delete=models.PROTECT, null=True, blank=True, related_name="items")
     quantity = models.PositiveIntegerField()
     unit_price = models.DecimalField(max_digits=10, decimal_places=2)
 

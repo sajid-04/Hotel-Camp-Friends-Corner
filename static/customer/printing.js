@@ -1,6 +1,6 @@
 (() => {
     const key = "hotel-receipt-printing";
-    const defaults = { method: "system", paper: "58", automatic: true, printer: "" };
+    const defaults = { method: "system", paper: "58", automatic: true, printer: "", kitchenPrinter: "", kitchenPaper: "58" };
     const qzSource = document.currentScript.dataset.qzSrc;
     let connectorLoading = null;
     let connecting = null;
@@ -11,7 +11,9 @@
         if (saved !== null) {
             if (!["system", "rawbt", "qz"].includes(saved.method) || !["58", "80"].includes(saved.paper) ||
                 typeof saved.automatic !== "boolean" ||
-                (saved.printer !== undefined && typeof saved.printer !== "string")) {
+                (saved.printer !== undefined && typeof saved.printer !== "string") ||
+                (saved.kitchenPrinter !== undefined && typeof saved.kitchenPrinter !== "string") ||
+                (saved.kitchenPaper !== undefined && !["58", "80"].includes(saved.kitchenPaper))) {
                 throw new Error("Invalid saved printer preferences.");
             }
             settings = { ...defaults, ...saved };
@@ -27,9 +29,7 @@
             if (setting === "automatic") input.checked = settings.automatic;
             else input.value = settings[setting];
         });
-        document.querySelectorAll("[data-qz-settings]").forEach(panel => {
-            panel.hidden = settings.method !== "qz";
-        });
+        document.querySelectorAll("[data-qz-settings]").forEach(panel => { panel.hidden = false; });
     }
 
     function save(name, value) {
@@ -79,8 +79,10 @@
     }
 
     window.HotelPrinting = {
-        getSettings: () => ({ ...settings }),
-        setPaper: paper => save("paper", paper),
+        getSettings: (target = "counter") => target === "kitchen"
+            ? { ...settings, target, method: "qz", printer: settings.kitchenPrinter, paper: settings.kitchenPaper }
+            : { ...settings },
+        setPaper: (paper, target = "counter") => save(target === "kitchen" ? "kitchenPaper" : "paper", paper),
         reserveReceiptWindow() {
             let tab = null;
             try {
@@ -104,19 +106,23 @@
         },
         async printQz(data, expected) {
             if (/Android/i.test(navigator.userAgent)) {
-                throw new Error("QZ Tray is for the computer. Choose RawBT on Android.");
+                throw new Error(expected.target === "kitchen"
+                    ? "Kitchen LAN printing needs QZ Tray on the hotel computer. Open this batch there to print."
+                    : "QZ Tray is for the computer. Choose RawBT on Android.");
             }
-            if (!expected.printer.trim()) throw new Error("Choose your installed Epson printer in Printer settings first.");
+            if (!expected.printer.trim()) throw new Error(expected.target === "kitchen"
+                ? "Choose the kitchen LAN printer queue in Printer settings first. No counter printer was used."
+                : "Choose your installed Epson printer in Printer settings first.");
             const qz = await connectQz();
             const printers = await qz.printers.find();
             if (!printers.includes(expected.printer)) {
                 throw new Error("The saved printer is not installed. Use Find printers and select the exact Epson printer.");
             }
-            const current = window.HotelPrinting.getSettings();
+            const current = window.HotelPrinting.getSettings(expected.target);
             if (current.method !== "qz" || current.printer !== expected.printer || current.paper !== expected.paper) {
                 throw new Error("Printer settings changed. Try printing again.");
             }
-            const config = qz.configs.create(expected.printer, { copies: 1, jobName: "Friends Corner receipt" });
+            const config = qz.configs.create(expected.printer, { copies: 1, jobName: expected.target === "kitchen" ? "Friends Corner kitchen KOT" : "Friends Corner receipt" });
             await qz.print(config, [{ type: "raw", format: "command", flavor: "base64", data }]);
         },
     };
@@ -133,6 +139,7 @@
             });
             const find = panel.querySelector("[data-find-printers]");
             const list = panel.querySelector("[data-installed-printers]");
+            const kitchenList = panel.querySelector("[data-kitchen-printers]");
             find.addEventListener("click", async () => {
                 find.disabled = true;
                 status.textContent = "Connecting to QZ Tray. Approve its security prompt if requested.";
@@ -144,6 +151,9 @@
                     const printers = await qz.printers.find();
                     list.replaceChildren(new Option("Choose an installed printer", ""));
                     printers.forEach(name => list.add(new Option(name, name)));
+                    kitchenList.replaceChildren(new Option("Choose a kitchen LAN printer", ""));
+                    printers.forEach(name => kitchenList.add(new Option(name, name)));
+                    if (printers.includes(settings.kitchenPrinter)) kitchenList.value = settings.kitchenPrinter;
                     if (printers.includes(settings.printer)) list.value = settings.printer;
                     status.textContent = printers.length
                         ? "Choose your Epson thermal printer below. Finding printers does not print anything."
@@ -158,6 +168,7 @@
             list.addEventListener("change", () => {
                 if (list.value) save("printer", list.value);
             });
+            kitchenList.addEventListener("change", () => save("kitchenPrinter", kitchenList.value));
         });
         updateFields();
     });

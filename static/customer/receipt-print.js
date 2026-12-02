@@ -4,17 +4,19 @@ document.addEventListener("DOMContentLoaded", () => {
     const status = document.getElementById("print-status");
     const button = document.getElementById("print-receipt");
     const handoff = document.getElementById("rawbt-handoff");
+    const target = document.body.dataset.printTarget || "counter";
+    const getSettings = () => window.HotelPrinting.getSettings(target);
     let printing = false;
 
     function updatePaper() {
-        paper.value = window.HotelPrinting.getSettings().paper;
+        paper.value = getSettings().paper;
         document.body.classList.toggle("wide", paper.value === "80");
         handoff.hidden = true;
         handoff.removeAttribute("href");
     }
     updatePaper();
     window.addEventListener("hotel-print-settings-changed", updatePaper);
-    paper.addEventListener("change", () => window.HotelPrinting.setPaper(paper.value));
+    paper.addEventListener("change", () => window.HotelPrinting.setPaper(paper.value, target));
 
     async function printReceipt() {
         if (printing) return;
@@ -24,7 +26,7 @@ document.addEventListener("DOMContentLoaded", () => {
         handoff.hidden = true;
         status.textContent = "";
         try {
-            const settings = window.HotelPrinting.getSettings();
+            const settings = getSettings();
             if (settings.method === "rawbt" || settings.method === "qz") {
                 if (settings.method === "rawbt" && !/Android/i.test(navigator.userAgent)) {
                     throw new Error("RawBT handoff is for Android. Select system printing on this device.");
@@ -35,7 +37,7 @@ document.addEventListener("DOMContentLoaded", () => {
                 if (response.redirected) throw new Error("Sign in again before printing.");
                 const result = await response.json();
                 if (!response.ok) throw new Error(result.error || `Receipt request failed (${response.status}).`);
-                const current = window.HotelPrinting.getSettings();
+                const current = getSettings();
                 if (current.method !== settings.method || current.paper !== settings.paper) {
                     throw new Error("Printer settings changed while preparing the receipt. Try printing again.");
                 }
@@ -54,7 +56,7 @@ document.addEventListener("DOMContentLoaded", () => {
                 }
             } else {
                 await Promise.all([...document.querySelectorAll(".receipt img")].map(image => image.decode()));
-                if (window.HotelPrinting.getSettings().method !== "system") {
+                if (getSettings().method !== "system") {
                     throw new Error("Print method changed while preparing the receipt. Try printing again.");
                 }
                 status.textContent = "Print dialog requested. Select the printer and confirm; printing is not confirmed by this page.";

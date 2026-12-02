@@ -6,7 +6,7 @@ const vm = require("node:vm");
 
 const source = readFileSync(join(__dirname, "..", "static", "customer", "printing.js"), "utf8");
 
-function setup(printers, rejectPrint = false) {
+function setup(printers, rejectPrint = false, preferences = {}) {
     const calls = [];
     const context = {
         console,
@@ -18,6 +18,7 @@ function setup(printers, rejectPrint = false) {
         localStorage: {
             getItem: () => JSON.stringify({
                 method: "qz", paper: "58", automatic: true, printer: "EPSON TM-T82III",
+                ...preferences,
             }),
         },
         qz: {
@@ -58,6 +59,28 @@ test("a denied QZ print is surfaced without automatic retries", async () => {
     assert.equal(calls.length, 1);
 });
 
+test("kitchen batches and counter bills route to separate exact queues and widths", async () => {
+    const {printing, calls} = setup(["Kitchen LAN", "EPSON TM-T82III"], false, {
+        kitchenPrinter: "Kitchen LAN", kitchenPaper: "80",
+    });
+    const kitchen = printing.getSettings("kitchen");
+    assert.equal(kitchen.paper, "80");
+    assert.equal(kitchen.method, "qz");
+    await printing.printQz("AA==", kitchen);
+    await printing.printQz("AQ==", printing.getSettings());
+    assert.deepEqual(calls.map(call => call.config.printer), ["Kitchen LAN", "EPSON TM-T82III"]);
+    assert.equal(calls[0].config.jobName, "Friends Corner kitchen KOT");
+    assert.equal(printing.getSettings().paper, "58");
+});
+
+test("missing kitchen setup or queue never falls back to the counter printer", async () => {
+    for (const preferences of [{}, {kitchenPrinter: "Offline kitchen"}]) {
+        const {printing, calls} = setup(["EPSON TM-T82III"], false, preferences);
+        await assert.rejects(printing.printQz("AA==", printing.getSettings("kitchen")), /kitchen LAN printer|not installed/);
+        assert.equal(calls.length, 0);
+    }
+});
+
 test("KOT direct printing retains the kitchen endpoint and consumes automatic printing before reload", async () => {
     const callbacks = {};
     const requests = [];
@@ -70,13 +93,16 @@ test("KOT direct printing retains the kitchen endpoint and consumes automatic pr
             getElementById: id => controls[id] || (controls[id] = {
                 addEventListener() {}, removeAttribute() {},
             }),
-            body: { classList: { toggle() {} } },
+            body: { dataset: {printTarget:"kitchen"}, classList: { toggle() {} } },
         },
         location: { href: "https://hotel.example/admin/customer/order/5/kot/?autoprint=1" },
         history: { replaceState: (state, title, url) => { context.location.href = url.href; } },
         addEventListener() {},
         HotelPrinting: {
-            getSettings: () => ({ method: "qz", paper: "58" }),
+            getSettings: target => {
+                assert.equal(target, "kitchen");
+                return { method: "qz", paper: "58" };
+            },
             printQz: async data => { prints.push(data); },
         },
         fetch: async url => {

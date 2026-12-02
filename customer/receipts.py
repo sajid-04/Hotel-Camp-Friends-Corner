@@ -13,7 +13,7 @@ def delivery_location_url(order):
     return f"https://www.google.com/maps/search/?api=1&query={order.latitude},{order.longitude}"
 
 
-def escpos_receipt(order, paper, kot=False):
+def escpos_receipt(order, paper, kot=False, batch=None):
     columns = 32 if paper == "58" else 48
     result = bytearray(b"\x1b@\x1bt\x13")
 
@@ -42,7 +42,9 @@ def escpos_receipt(order, paper, kot=False):
         line("KITCHEN ORDER TICKET")
     result.extend(b"\x1bE\x00")
     line(f"Order #{order.order_number}")
-    line(timezone.localtime(order.created_at, ZoneInfo("Asia/Kolkata")).strftime("%d %b %Y %H:%M IST"))
+    if batch:
+        wrapped(f"Batch #{batch.pk} - NEW ITEMS ONLY")
+    line(timezone.localtime(batch.created_at if batch else order.created_at, ZoneInfo("Asia/Kolkata")).strftime("%d %b %Y %H:%M IST"))
     line(order.get_fulfillment_display().upper())
     result.extend(b"\x1ba\x00")
     line("-" * columns)
@@ -52,19 +54,23 @@ def escpos_receipt(order, paper, kot=False):
         wrapped(order.customer_name)
     if order.mobile:
         wrapped(f"Phone: {order.mobile}")
-    if kot and order.kitchen_notes:
+    notes = batch.kitchen_notes if batch else order.kitchen_notes
+    if kot and notes:
         result.extend(b"\x1bE\x01")
-        wrapped(f"Kitchen notes: {order.kitchen_notes}")
+        wrapped(f"Kitchen notes: {notes}")
         result.extend(b"\x1bE\x00")
     line("-" * columns)
-    for item in order.items.all():
+    items = list(batch.items.all() if batch else order.items.all())
+    subtotal = sum(item.line_total for item in items) if batch else order.subtotal
+    delivery_charge = 0 if batch else order.delivery_charge
+    for item in items:
         wrapped(item.name)
         amount(f"{item.quantity} x {item.unit_price:.2f}", item.line_total)
     line("-" * columns)
-    amount("Subtotal", order.subtotal)
-    amount("Delivery cost", order.delivery_charge)
+    amount("Subtotal", subtotal)
+    amount("Delivery cost", delivery_charge)
     result.extend(b"\x1bE\x01")
-    amount("TOTAL", order.total)
+    amount("BATCH TOTAL" if batch else "TOTAL", subtotal + delivery_charge)
     result.extend(b"\x1bE\x00")
     wrapped({
         Order.Fulfillment.DINE_IN: "Cash at counter",

@@ -11,6 +11,7 @@ from .models import DiningRoom, DiningTable, Order, OrderItem
 
 class CounterOrderForm(forms.Form):
     request_id = forms.UUIDField(widget=forms.HiddenInput)
+    order_id = forms.IntegerField(required=False, min_value=1, widget=forms.HiddenInput)
     items = forms.JSONField(widget=forms.HiddenInput)
     fulfillment = forms.ChoiceField(choices=Order.Fulfillment.choices, label="Order type")
     dining_table = forms.ModelChoiceField(
@@ -106,9 +107,11 @@ def counter_catalog():
                 })
         if entries:
             categories.append({"id": category.pk, "name": category.name, "items": entries})
+    open_tables = dict(Order.objects.filter(table_open=True).values_list("dining_table_id", "pk"))
     rooms = [
         {"id": room.pk, "name": room.name, "tables": [
-            {"id": table.pk, "name": table.name} for table in room.tables.all() if table.available
+            {"id": table.pk, "name": table.name, "open_order": open_tables.get(table.pk)}
+            for table in room.tables.all() if table.available
         ]}
         for room in DiningRoom.objects.filter(available=True).prefetch_related("tables")
     ]

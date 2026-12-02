@@ -16,12 +16,23 @@
         <span>Total <strong>₹{{ original.total }}</strong></span>
     </div>
 </section>
+{% if original.table_open %}
+<p><a href="{% url 'admin:customer_order_tables' %}">Open tables · add dishes or finish &amp; print bill</a></p>
+{% endif %}
+{% if original.fulfillment == 'dine_in' %}
+<details><summary>Saved kitchen batches / reprint</summary>
+    <ul>{% for batch in original.batches.all %}<li>
+        <a href="{% url 'admin:customer_order_batch_kot' original.pk batch.pk %}">Print batch #{{ batch.pk }} KOT</a>
+        · {{ batch.created_at|timezone:"Asia/Kolkata"|date:"d M H:i" }} · {{ batch.created_by }}
+    </li>{% empty %}<li>No batch tickets recorded for this older order.</li>{% endfor %}</ul>
+</details>
+{% endif %}
 {{ block.super }}
 {% endblock %}
 
 {% block object-tools-items %}
-<li><a href="{% url 'admin:customer_order_print' original.pk %}">Print order</a></li>
-<li><a href="{% url 'admin:customer_order_kot' original.pk %}">Print KOT</a></li>
+{% if not original.table_open %}<li><a href="{% url 'admin:customer_order_print' original.pk %}">Print order</a></li>{% endif %}
+{% if original.fulfillment != 'dine_in' or not original.batches.exists %}<li><a href="{% url 'admin:customer_order_kot' original.pk %}">Print KOT</a></li>{% endif %}
 {% if original.status == 'new' and has_change_permission %}
 <li>
     <form method="post" action="{% url 'admin:customer_order_accept' original.pk %}" class="hotel-accept-form js-accept-order">

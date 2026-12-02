@@ -40,10 +40,10 @@
             .receipt { margin: 0; }
         }
     </style>
-    <script src="{% static 'customer/printing.js' %}?v=2" data-qz-src="{% static 'customer/vendor/qz-tray/qz-tray.js' %}" defer></script>
-    <script src="{% static 'customer/receipt-print.js' %}?v=2" defer></script>
+    <script src="{% static 'customer/printing.js' %}?v=3" data-qz-src="{% static 'customer/vendor/qz-tray/qz-tray.js' %}" defer></script>
+    <script src="{% static 'customer/receipt-print.js' %}?v=3" defer></script>
 </head>
-<body>
+<body data-print-target="{{ print_target }}">
     <section class="controls" aria-label="Receipt printing">
         <div class="actions">
             <label for="paper-width">Paper</label>
@@ -63,6 +63,7 @@
             {% include "customer/includes/printer_settings.html" %}
         </details>
         <p id="print-status" role="status"></p>
+        {% if print_target == 'kitchen' %}<p>Kitchen batch: uses the separate kitchen QZ printer queue. It never falls back to the counter printer.</p>{% endif %}
         <a id="rawbt-handoff" hidden>Open RawBT to print this receipt</a>
         <p id="print-error" role="alert" hidden></p>
     </section>
@@ -71,16 +72,17 @@
             <h1>Hotel Camp<br>Friends Corner</h1>
             {% if is_kot %}<h2>KITCHEN ORDER TICKET</h2>{% endif %}
             <h2>Order #{{ order.order_number }}</h2>
-            <p>{{ order.created_at|timezone:"Asia/Kolkata"|date:"d M Y H:i" }} IST<br>
+            {% if batch %}<h2>Batch #{{ batch.pk }} - NEW ITEMS ONLY</h2>{% endif %}
+            <p>{% if batch %}{{ batch.created_at|timezone:"Asia/Kolkata"|date:"d M Y H:i" }}{% else %}{{ order.created_at|timezone:"Asia/Kolkata"|date:"d M Y H:i" }}{% endif %} IST<br>
                 <strong>{{ order.get_fulfillment_display|upper }}</strong></p>
         </header>
         {% if order.table_label %}<p class="rule"><strong>{{ order.table_label }}</strong></p>{% endif %}
         {% if order.customer_name or order.mobile %}<p class="rule"><strong>{{ order.customer_name }}</strong>{% if order.mobile %}<br>Phone: {{ order.mobile }}{% endif %}</p>{% endif %}
-        {% if is_kot and order.kitchen_notes %}<p class="rule"><strong>Kitchen notes:</strong><br>{{ order.kitchen_notes|linebreaksbr }}</p>{% endif %}
+        {% if is_kot and ticket_notes %}<p class="rule"><strong>Kitchen notes:</strong><br>{{ ticket_notes|linebreaksbr }}</p>{% endif %}
         <table>
             <thead><tr><th scope="col">Item</th><th scope="col" class="qty">Qty</th><th scope="col" class="amount">Rs.</th></tr></thead>
             <tbody>
-                {% for item in order.items.all %}
+                {% for item in receipt_items %}
                 <tr>
                     <td>{{ item.name }}<small class="unit-price">@ Rs. {{ item.unit_price|floatformat:2 }}</small></td>
                     <td class="qty">{{ item.quantity }}</td>
@@ -90,9 +92,9 @@
             </tbody>
         </table>
         <section class="totals" aria-label="Bill totals">
-            <p><span>Subtotal</span><span>₹{{ order.subtotal|floatformat:2 }}</span></p>
-            <p><span>Delivery cost</span><span>₹{{ order.delivery_charge|floatformat:2 }}</span></p>
-            <p class="grand-total"><span>TOTAL</span><span>₹{{ order.total|floatformat:2 }}</span></p>
+            <p><span>Subtotal</span><span>₹{{ ticket_subtotal|floatformat:2 }}</span></p>
+            <p><span>Delivery cost</span><span>₹{{ ticket_charge|floatformat:2 }}</span></p>
+            <p class="grand-total"><span>{% if batch %}BATCH TOTAL{% else %}TOTAL{% endif %}</span><span>₹{{ ticket_total|floatformat:2 }}</span></p>
         </section>
         <p>Payment: {% if order.fulfillment == 'takeaway' %}Cash on collection{% elif order.fulfillment == 'dine_in' %}Cash at counter{% else %}Cash on delivery{% endif %}</p>
         {% if order.fulfillment == 'delivery' %}

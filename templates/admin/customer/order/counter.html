@@ -2,14 +2,15 @@
 {% load static %}
 {% block extrastyle %}
 {{ block.super }}
-<link rel="stylesheet" href="{% static 'customer/counter-orders.css' %}">
-<script src="{% static 'customer/counter-orders.js' %}" defer></script>
+<link rel="stylesheet" href="{% static 'customer/counter-orders.css' %}?v=2">
+<script src="{% static 'customer/counter-orders.js' %}?v=2" defer></script>
 {% endblock %}
 {% block content %}
 <div class="counter-header">
     <div><p class="counter-eyebrow">WALK-IN &amp; COUNTER SERVICE</p><h2>Take an order. Send it to the kitchen.</h2>
         <p>Tap a dish, adjust quantities, select a table or order type, and print the KOT.</p></div>
-    <a href="{% url 'admin:customer_order_changelist' %}?source__exact=counter">Counter order history</a>
+    <div class="counter-actions"><a href="{% url 'admin:customer_order_tables' %}">Open tables</a>
+    <a href="{% url 'admin:customer_order_changelist' %}?source__exact=counter">Counter order history</a></div>
 </div>
 <noscript><p class="errornote">Enable JavaScript to use the counter menu and printer controls.</p></noscript>
 <section id="counter-saved" class="counter-saved" hidden aria-live="polite">
@@ -17,12 +18,13 @@
     <div class="counter-actions">
         <a id="counter-kot" target="_blank" rel="noopener">Print KOT / retry</a>
         <a id="counter-detail">View saved order</a>
+        <a href="{% url 'admin:customer_order_tables' %}">Open tables / add dishes / finish bill</a>
         <a href="{% url 'admin:customer_order_counter' %}">New counter order</a>
     </div>
 </section>
 <p id="counter-error" class="errornote" role="alert" {% if not form.errors %}hidden{% endif %}>{{ form.non_field_errors }}</p>
 <form id="counter-order-form" method="post">
-    {% csrf_token %}{{ form.request_id }}{{ form.items }}
+    {% csrf_token %}{{ form.request_id }}{{ form.items }}{{ form.order_id }}
     <div hidden>{{ form.fulfillment }}</div>
     <input type="hidden" name="dining_table" id="id_dining_table" value="{{ form.dining_table.value|default_if_none:'' }}">
     <div class="counter-workspace">
@@ -37,6 +39,15 @@
         </section>
         <aside class="counter-ticket" aria-label="Current counter order">
             <h2>Your order <span id="counter-item-count">0</span></h2>
+            {% if table_order %}
+            <section class="counter-existing">
+                <h3>{{ table_order.table_label }} · #{{ table_order.order_number }}</h3>
+                <p>Already ordered · Rs. {{ table_order.total|floatformat:2 }}</p>
+                <ul>{% for item in table_order.items.all %}<li>{{ item.quantity }} × {{ item.name }} · Rs. {{ item.line_total|floatformat:2 }}</li>{% endfor %}</ul>
+                <p>Choose only the <strong>additional dishes</strong> below. Saved items will not be sent to the kitchen again.</p>
+            </section>
+            {% endif %}
+            <div {% if table_order %}hidden{% endif %}>
             <div id="counter-types" class="counter-types" aria-label="Order type">
                 <button type="button" data-type="dine_in">Dine-in</button>
                 <button type="button" data-type="takeaway">Takeaway</button>
@@ -48,8 +59,8 @@
                 <nav id="counter-rooms" class="counter-chips" aria-label="Dining rooms"></nav>
                 <div id="counter-tables" class="counter-tables"></div>
                 {{ form.dining_table.errors }}
-                {% if perms.customer.add_diningtable %}<p><a href="{% url 'admin:customer_diningtable_add' %}" target="_blank" rel="noopener">Add a table in admin</a> · refresh this screen after adding.</p>{% endif %}
             </section>
+            </div>
             <div id="counter-lines" class="counter-lines"></div>{{ form.items.errors }}
             <div class="counter-contact">
                 <div>{{ form.customer_name.label_tag }}{{ form.customer_name }}{{ form.customer_name.errors }}</div>
@@ -80,8 +91,8 @@
                 <p class="counter-total"><span>Total</span><strong id="counter-total">Rs. 0.00</strong></p>
             </div>
             <button type="submit" id="counter-save" class="counter-save">Save order &amp; print KOT</button>
-            <p class="counter-hint">Saved as confirmed. KOT includes quantities, prices, total, table/type, and kitchen notes.
-                Printing uses this browser's printer settings in the hamburger menu.</p>
+            <p class="counter-hint">Dine-in: save a new batch, keep the table open, and send only these dishes to the kitchen printer.
+                Takeaway / delivery: print the customer bill immediately on the counter printer.</p>
         </aside>
     </div>
 </form>

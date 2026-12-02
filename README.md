@@ -108,12 +108,48 @@ quotes. Optional coordinates must both be supplied to print the location QR.
 The online checkout still supports only delivery/takeaway and keeps its existing
 customer/contact and delivery-quote requirements.
 
-**Save order & print KOT** saves a confirmed counter order, records the staff
-creator and opens a kitchen ticket using this browser's saved printer method.
-The KOT includes the hotel, order/time, room/table or fulfillment type, dishes,
-quantities, prices, subtotal, delivery cost, total, and kitchen notes.
-Use **New counter order** for the next customer. Saved orders appear in Orders,
-counter history and reports, not the pending-order acceptance queue.
+For **dine-in**, **Open table & print kitchen KOT** starts an open table bill
+and saves its first kitchen batch. Open **Open table orders** from the admin
+home, hamburger or counter page to see current dishes and running totals.
+**Add dishes** adds only a new batch to that same order, at current menu prices;
+previous batches retain their original quantities/prices. Each batch has its own
+KOT and notes, and reprinting a batch never sends older dishes again. A table
+can have only one open bill. Occupied tables are disabled on new orders.
+
+**Finish & print bill** asks for confirmation, marks the order Completed,
+releases the table and opens the combined final bill on the counter printer.
+Printing an open table's final bill is blocked; use the finish action first.
+Finishing is idempotent and a repeat finish does not automatically print again.
+Closed orders reject new batches. Use the saved final-bill link to explicitly
+retry printing without reopening the table. Individual batch reprints remain
+available in order details after closing. Status for these new dine-in orders
+is managed by this workflow, not the ordinary admin status field.
+
+**Takeaway / delivery** use **Save order & print bill** to print immediately
+with the counter/customer printer settings; they do not occupy a table.
+The KOT includes hotel, order/time, batch, room/table, only that batch's dishes,
+quantities, prices, subtotal, total and kitchen notes. Final bills combine all
+saved batches. Staff creators and additions/finishing are recorded in admin
+history. Orders remain in Orders, counter history and reports, not the
+pending-order acceptance queue. Existing orders made before the open-table
+migration stay in history and are not automatically reopened as table tabs.
+
+#### Kitchen LAN printer and counter printer
+
+On the hotel Windows computer, install both printers as Windows queues: the
+kitchen queue points to the LAN printer, and the counter queue to its local or
+network printer. Verify both support raw ESC/POS and run their driver test pages.
+Start QZ Tray and open the admin printer settings. **Find printers** lists queues
+without printing. Select the **Counter printer queue name** and separate
+**Kitchen LAN printer queue name**, and set each paper width.
+
+Dine-in batch KOTs always use the selected kitchen queue through QZ; no kitchen
+queue or connection means an explicit error, never a counter/default-printer
+fallback. Final bills use the existing counter method (system/RawBT/QZ).
+These settings are per browser. QZ on the hotel computer submits the job, not
+Render. Other phones/tablets cannot automatically use that computer as a print
+server: save the batch there and open its KOT on the QZ-equipped hotel computer
+to print. There is no background LAN spooler or unattended print agent.
 
 If a connection failure leaves saving uncertain, retry **without refreshing or
 changing the order**. The same request cannot create another order; an already

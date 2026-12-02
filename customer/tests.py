@@ -916,6 +916,8 @@ class CounterOrderTests(TestCase):
             data = b64decode(self.client.get(kot_url, {'format': 'escpos', 'paper': paper}).json()['data'])
             for text in (b'KITCHEN ORDER TICKET', b'Family / Table F1', b'Less spicy', b'2 x 90.00', b'Rs. 180.00'):
                 self.assertIn(text, data)
+        self.assertEqual(self.client.get(reverse('admin:customer_order_print', args=[order.pk])).status_code, 409)
+        self.client.post(reverse('admin:customer_order_finish', args=[order.pk]))
         bill = self.client.get(reverse('admin:customer_order_print', args=[order.pk]))
         self.assertNotContains(bill, 'KITCHEN ORDER TICKET')
         self.assertNotContains(bill, 'Less spicy')
@@ -1050,3 +1052,132 @@ class CounterOrderTests(TestCase):
         csrf_client.force_login(staff)
         self.assertEqual(csrf_client.post(self.url, self.payload()).status_code, 403)
         self.assertFalse(Order.objects.exists())
+
+    def test_table_batches_keep_old_prices_and_print_only_new_dishes(self):
+        first = self.submit(self.payload())
+        order = Order.objects.get()
+        self.assertTrue(order.table_open)
+        tables = self.client.get(reverse('admin:customer_order_tables'))
+        self.assertContains(tables, 'Family / Table F1')
+        self.assertContains(tables, 'Add dishes')
+        self.assertContains(tables, 'Finish &amp; print bill')
+        add_page = self.client.get(self.url, {'order': order.pk})
+        self.assertEqual(add_page.context['form'].initial['order_id'], order.pk)
+        self.assertContains(add_page, 'additional dishes')
+
+        self.variant.price = Decimal('100.00')
+        self.variant.save()
+        data = self.payload(order_id=str(order.pk), kitchen_notes='Second batch only')
+        second = self.submit(data)
+        self.assertEqual(second.status_code, 201)
+        order.refresh_from_db()
+        self.assertEqual(order.total, Decimal('380.00'))
+        self.assertEqual(order.items.count(), 2)
+        self.assertEqual(order.batches.count(), 2)
+        for response, price, notes, excluded in (
+            (first, '180.00', 'Less spicy', 'Second batch only'),
+            (second, '200.00', 'Second batch only', 'Less spicy'),
+        ):
+            kot = self.client.get(response.json()['kot_url'])
+            self.assertContains(kot, price)
+            self.assertContains(kot, notes)
+            self.assertContains(kot, 'NEW ITEMS ONLY')
+            self.assertNotContains(kot, excluded)
+            self.assertEqual(kot.context['print_target'], 'kitchen')
+            self.assertEqual(len(kot.context['receipt_items']), 1)
+            raw = b64decode(self.client.get(response.json()['kot_url'], {'format': 'escpos'}).json()['data'])
+            self.assertIn(f'Rs. {price}'.encode(), raw)
+            self.assertNotIn(excluded.encode(), raw)
+        retry = self.submit(data)
+        self.assertEqual(retry.status_code, 200)
+        self.assertFalse(retry.json()['created'])
+        order.refresh_from_db()
+        self.assertEqual(order.total, Decimal('380.00'))
+        self.assertEqual(order.batches.count(), 2)
+
+    def test_occupied_table_requires_explicit_add_and_finish_frees_it(self):
+        response = self.submit(self.payload())
+        order = Order.objects.get()
+        self.assertEqual(self.submit(self.payload()).status_code, 409)
+        other_table = DiningTable.objects.create(room=self.table.room, name='F2')
+        self.assertEqual(self.submit(self.payload(order_id=str(order.pk), dining_table=str(other_table.pk))).status_code, 409)
+        self.assertEqual(self.submit(self.payload(order_id=str(order.pk), fulfillment='takeaway')).status_code, 409)
+        finish_url = reverse('admin:customer_order_finish', args=[order.pk])
+        self.assertEqual(self.client.get(finish_url).status_code, 405)
+        finished = self.client.post(finish_url)
+        self.assertTrue(finished.json()['closed'])
+        order.refresh_from_db()
+        self.assertFalse(order.table_open)
+        self.assertEqual(order.status, Order.Status.COMPLETED)
+        self.assertFalse(self.client.post(finish_url).json()['closed'])
+        self.assertEqual(self.submit(self.payload(order_id=str(order.pk))).status_code, 409)
+        self.assertEqual(self.client.get(self.url, {'order': order.pk}).status_code, 404)
+        self.assertNotContains(self.client.get(reverse('admin:customer_order_tables')), 'Family / Table F1')
+        bill = self.client.get(finished.json()['print_url'])
+        self.assertEqual(bill.context['print_target'], 'counter')
+        self.assertContains(bill, '180.00')
+        self.assertEqual(self.submit(self.payload()).status_code, 201)
+        self.assertEqual(Order.objects.filter(dining_table=self.table, table_open=True).count(), 1)
+        self.assertContains(self.client.get(response.json()['kot_url']), '180.00')
+
+    def test_final_bill_combines_batches_and_uses_counter_target(self):
+        self.submit(self.payload())
+        order = Order.objects.get()
+        variant = MenuVariant.objects.get(item__name='Chicken Dum Biryani')
+        self.submit(self.payload(order_id=str(order.pk), items=json.dumps([
+            {'id': variant.pk, 'quantity': 1, 'price': str(variant.price)},
+        ])))
+        self.assertEqual(self.client.get(reverse('admin:customer_order_kot', args=[order.pk])).status_code, 409)
+        self.assertEqual(self.client.get(reverse('admin:customer_order_print', args=[order.pk]), {'format':'escpos'}).status_code, 409)
+        self.client.post(reverse('admin:customer_order_finish', args=[order.pk]))
+        bill_url = reverse('admin:customer_order_print', args=[order.pk])
+        bill = self.client.get(bill_url)
+        self.assertContains(bill, 'Plain Rice')
+        self.assertContains(bill, 'Chicken Dum Biryani')
+        self.assertContains(bill, '370.00')
+        self.assertNotContains(bill, 'NEW ITEMS ONLY')
+        self.assertEqual(bill.context['print_target'], 'counter')
+        raw = b64decode(self.client.get(bill_url, {'format':'escpos'}).json()['data'])
+        self.assertIn(b'Rs. 370.00', raw)
+        self.assertIn(b'Plain Rice', raw)
+        self.assertIn(b'Chicken Dum Biryani', raw)
+
+    def test_add_batch_rolls_back_totals_on_failure(self):
+        self.submit(self.payload())
+        order = Order.objects.get()
+        with patch('customer.admin.OrderItem.objects.bulk_create', side_effect=RuntimeError('Test failure')):
+            with self.assertRaises(RuntimeError):
+                self.submit(self.payload(order_id=str(order.pk)))
+        order.refresh_from_db()
+        self.assertEqual(order.total, Decimal('180.00'))
+        self.assertEqual(order.batches.count(), 1)
+        self.assertEqual(order.items.count(), 1)
+
+    def test_finish_and_batch_print_permissions_and_csrf(self):
+        from django.test import Client
+
+        response = self.submit(self.payload())
+        order = Order.objects.get()
+        finish = reverse('admin:customer_order_finish', args=[order.pk])
+        csrf = Client(enforce_csrf_checks=True)
+        csrf.force_login(self.manager)
+        self.assertEqual(csrf.post(finish).status_code, 403)
+        outsider = User.objects.create_user('table-outsider', password='test-password', is_staff=True)
+        self.client.force_login(outsider)
+        self.assertEqual(self.client.post(finish).status_code, 403)
+        self.assertEqual(self.client.get(reverse('admin:customer_order_tables')).status_code, 403)
+        self.assertEqual(self.client.get(response.json()['kot_url']).status_code, 403)
+        order.refresh_from_db()
+        self.assertTrue(order.table_open)
+
+    def test_takeaway_and_delivery_print_immediately_to_counter(self):
+        for fulfillment, extra in (
+            ('takeaway', {}),
+            ('delivery', {'address':'House', 'delivery_charge':'10'}),
+        ):
+            response = self.submit(self.payload(fulfillment=fulfillment, **extra))
+            self.assertEqual(response.status_code, 201)
+            order = Order.objects.get(order_number=response.json()['number'])
+            self.assertFalse(order.table_open)
+            self.assertEqual(response.json()['print_url'], reverse('admin:customer_order_print', args=[order.pk]))
+            self.assertEqual(self.client.get(response.json()['print_url']).context['print_target'], 'counter')

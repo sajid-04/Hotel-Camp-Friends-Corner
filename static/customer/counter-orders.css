@@ -1,5 +1,12 @@
 .counter-header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 16px; margin-bottom: 22px; }
 #counter-error[hidden] { display: none; }
+#table-order-error[hidden] { display: none; }
+.counter-actions[hidden] { display: none; }
+.counter-table-orders { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 350px), 1fr)); gap: 20px; }
+.counter-table-card { position: static !important; }
+.counter-table-card li { padding: 6px 0; }
+.counter-table-card details { margin-top: 20px; }
+.counter-existing { border-bottom: 1px solid var(--border-color); margin-bottom: 16px; padding-bottom: 12px; }
 .counter-header h2 { font-size: 1.5rem; margin: 6px 0; }
 .counter-eyebrow { color: #8a6500; font-weight: bold; font-size: .75rem; letter-spacing: .12em; }
 .counter-workspace { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(330px, 1fr); gap: 24px; align-items: start; }

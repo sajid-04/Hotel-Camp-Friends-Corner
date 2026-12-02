@@ -13,6 +13,11 @@ document.addEventListener("DOMContentLoaded", () => {
     const type = document.getElementById("id_fulfillment");
     const table = document.getElementById("id_dining_table");
     const charge = document.getElementById("id_delivery_charge");
+    const adding = Boolean(document.getElementById("id_order_id").value);
+    if (adding) {
+        document.getElementById("id_customer_name").readOnly = true;
+        document.getElementById("id_mobile").readOnly = true;
+    }
     const money = cents => `Rs. ${(cents / 100).toFixed(2)}`;
     const cents = price => Math.round(Number(price) * 100);
 
@@ -74,10 +79,12 @@ document.addEventListener("DOMContentLoaded", () => {
         tables.replaceChildren();
         const room = catalog.rooms.find(item => item.id === roomId);
         room?.tables.forEach(item => {
-            tables.appendChild(button(item.name, () => {
+            const tableButton = button(item.open_order && !adding ? `${item.name} - Open` : item.name, () => {
                 table.value = String(item.id);
                 renderRooms();
-            }, table.value === String(item.id)));
+            }, table.value === String(item.id));
+            tableButton.disabled = Boolean(item.open_order && !adding);
+            tables.appendChild(tableButton);
         });
         if (!tables.childElementCount) tables.textContent = "No active tables here. Add tables under Dining rooms / Dining tables in admin.";
     }
@@ -134,6 +141,9 @@ document.addEventListener("DOMContentLoaded", () => {
         document.getElementById("counter-delivery").hidden = type.value !== "delivery";
         document.querySelectorAll("#counter-delivery input").forEach(input => { input.disabled = type.value !== "delivery"; });
         if (type.value !== "dine_in") table.value = "";
+        document.getElementById("counter-save").textContent = type.value === "dine_in"
+            ? (adding ? "Add dishes & print kitchen KOT" : "Open table & print kitchen KOT")
+            : "Save order & print bill";
         renderRooms();
         renderCart();
     }
@@ -182,28 +192,31 @@ document.addEventListener("DOMContentLoaded", () => {
             }
             const result = await response.json();
             if (!response.ok) throw new Error(result.error || `Save failed (${response.status}).`);
-            if (typeof result.created !== "boolean" || !result.kot_url || !result.detail_url || !result.number) {
+            if (typeof result.created !== "boolean" || !result.print_url || !result.detail_url || !result.number) {
                 throw new Error("The saved-order response could not be verified.");
             }
             saved = true;
-            document.getElementById("counter-saved-title").textContent = `Order #${result.number} confirmed - Rs. ${result.total}`;
-            const kot = window.HotelPrinting.receiptUrl(result.kot_url, true);
+            document.getElementById("counter-saved-title").textContent = `Order #${result.number} ${result.table_open ? "table open" : "confirmed"} - Rs. ${result.total}`;
+            const kot = window.HotelPrinting.receiptUrl(result.print_url, true);
             document.getElementById("counter-kot").href = kot;
+            document.getElementById("counter-kot").textContent = result.is_table_order ? "Print this batch KOT / retry" : "Print bill / retry";
             document.getElementById("counter-detail").href = result.detail_url;
             const message = document.getElementById("counter-saved-message");
             message.textContent = result.created
-                ? "Saved. If the KOT window does not open, use Print KOT / retry. Check the printer before retrying."
-                : "This order was already saved. It was not printed again automatically. Use Print KOT / retry only if needed.";
+                ? "Saved. If the print window does not open, use the print / retry link. Check the printer before retrying."
+                : "This batch was already saved. It was not printed again automatically. Use the print / retry link only if needed.";
             form.hidden = true;
             document.getElementById("counter-saved").hidden = false;
             if (result.created && tab && !tab.closed) {
                 tab.location.replace(kot);
                 opened = true;
-                message.textContent = "KOT opened using this device's printer settings. Physical printing is not confirmed; check the printer before retrying.";
+                message.textContent = result.is_table_order
+                    ? "Kitchen batch KOT opened. The table stays open; add dishes or finish the bill from Open tables. Check the kitchen printer before retrying."
+                    : "Bill opened using the counter printer settings. Physical printing is not confirmed; check the printer before retrying.";
             }
         } catch (exception) {
             console.error("Counter order save or KOT preparation failed.", exception);
-            showError(saved ? "Order saved, but printing could not start. Use the saved order's Print KOT / retry link."
+            showError(saved ? "Order saved, but printing could not start. Use the saved print / retry link."
                 : `${exception.message} If the connection failed, retry without refreshing: the same request will not create another order.`);
         } finally {
             if (tab && !opened && !tab.closed) tab.close();
