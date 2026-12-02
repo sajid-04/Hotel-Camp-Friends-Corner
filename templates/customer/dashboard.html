@@ -28,6 +28,10 @@
 <header><div><h1>Hotel Camp Friends Corner</h1>Staff dashboard</div></header>
 {% include "customer/includes/order_alerts.html" %}
 <main>
+    <details>
+        <summary>Printer settings</summary>
+        {% include "customer/includes/printer_settings.html" %}
+    </details>
     <h2>Order overview</h2>
     <form method="get">
         {{ form.as_p }}

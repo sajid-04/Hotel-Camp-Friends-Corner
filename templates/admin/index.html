@@ -9,6 +9,9 @@
     <div class="hotel-section-heading">
         <h2 id="hotel-orders-title">Recent orders</h2>
         <div class="hotel-order-links">
+            {% if perms.customer.add_order and perms.customer.change_order %}
+            <a href="{% url 'admin:customer_order_counter' %}">Counter orders + KOT</a>
+            {% endif %}
             <a href="{% url 'admin:customer_order_changelist' %}">View all orders</a>
             <a href="{% url 'hotel_dashboard' %}">Order reports</a>
         </div>

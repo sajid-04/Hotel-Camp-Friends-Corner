@@ -78,10 +78,49 @@ This is not a background push service. Pending orders are shown when staff
 return. If the check fails, the page displays an error.
 
 Staff with order-change permission can **Accept** a new order, changing it to
-Confirmed. After acceptance, choose **Print order** or **Print later**; pending
-orders can then appear, and accepted orders remain accessible under Orders.
+Confirmed. By default, acceptance opens a receipt tab and requests printing on
+the accepting device only; other devices move on without printing. Disable
+**Start printing after I accept an order** in printer settings to restore the
+**Print order / Print later** prompt. Accepted orders remain accessible under Orders.
 An order already handled by someone else is not changed. Staff with order-view
 permission can print without changing the order.
+
+### Counter orders and KOT
+
+Open **Counter orders + KOT** on the admin home or hamburger menu. Staff need
+`customer.add_order`, `customer.change_order`, and `customer.view_order`.
+The standard order-add form stays disabled; the counter screen validates
+current menu availability, prices and quantities and computes totals server-side.
+
+Select dishes with category/search buttons, adjust quantities, and choose
+**Dine-in**, **Takeaway**, or **Delivery**. Customer name and phone are optional.
+For dine-in, select a room and active table. Migrations create **Dine-in**,
+**General**, and **Family** rooms, but no tables: add your actual tables under
+**Dining rooms** or **Dining tables** in the admin hamburger. Give managers the
+appropriate room/table add/change/view permissions, including table inline
+permissions when editing rooms. Refresh the counter menu after adding tables.
+Inactive rooms/tables cannot be selected; saved orders retain their original
+room/table label if those names later change.
+
+Counter delivery requires an address and a manager-entered nonnegative charge
+(enter `0` for free delivery). This screen does not request Google Maps distance
+quotes. Optional coordinates must both be supplied to print the location QR.
+The online checkout still supports only delivery/takeaway and keeps its existing
+customer/contact and delivery-quote requirements.
+
+**Save order & print KOT** saves a confirmed counter order, records the staff
+creator and opens a kitchen ticket using this browser's saved printer method.
+The KOT includes the hotel, order/time, room/table or fulfillment type, dishes,
+quantities, prices, subtotal, delivery cost, total, and kitchen notes.
+Use **New counter order** for the next customer. Saved orders appear in Orders,
+counter history and reports, not the pending-order acceptance queue.
+
+If a connection failure leaves saving uncertain, retry **without refreshing or
+changing the order**. The same request cannot create another order; an already
+saved request will not automatically print a second KOT. A failed/blocked print
+does not undo the order: use **Print KOT / retry** or **Print KOT** in saved order
+details, without saving again. Check the printer before explicit reprints.
+The physical-printer limitations and required helper setup below also apply to KOTs.
 
 ### Thermal receipts (58 mm / 80 mm)
 
@@ -109,11 +148,79 @@ use its roll-paper/shortest-page settings rather than A4.
   SDK/app, not Android's system print dialog. If the printer is not listed,
   this browser workflow cannot send to it.
 
-This is system-dialog printing, not silent/direct ESC/POS printing. The hosted
-website cannot attach to arbitrary local USB/Bluetooth printers. Confirm the
-Epson model, roll width and Android compatibility before implementing a
-model-specific native app or authenticated local print bridge. No printer
-connection or physical print success is inferred from opening/closing the dialog.
+#### Device-specific printing and Android RawBT
+
+Open the admin hamburger's **Receipt printing on this device** section, the
+dashboard's **Printer settings**, or settings on the receipt page. Choose a
+method, paper width and whether acceptance should start printing. Preferences
+are saved in this browser, not shared across devices. Clearing browser storage
+resets them to system printing, 58 mm and automatic initiation enabled.
+
+For Android USB/OTG or Bluetooth, install
+[RawBT](https://play.google.com/store/apps/details?id=ru.a402d.rawbtprinter),
+configure the connection there, and run its test print before selecting
+**RawBT app** in the website. Licensing/printout notices are controlled by
+RawBT. Bluetooth requires a Bluetooth-capable printer; the website cannot
+add that hardware. This supports compatible ESC/POS receipt printers, not
+every Epson model or Android device.
+
+The site generates ESC/POS text and QR graphics and hands the bytes to the
+installed app using its documented `rawbt:base64,` URI scheme
+([vendor example](https://github.com/402d/DemoRawBtPrinter/blob/master/app/src/main/java/ru/a402d/demorawbt/MainActivity.java)).
+No receipt is sent to an external print server. Direct text uses PC858 and
+`Rs.` amounts. Unsupported scripts/control characters produce an explicit
+error: select system printing to retain all characters. QR graphics use
+24-dot ESC `*` bands. No automatic cutter command is sent.
+
+Automatic means **initiate** the print dialog/app after acceptance, not
+guaranteed silent printing. Browser/app permissions may require a tap. The
+receipt provides a RawBT handoff link if automatic launch is blocked. A blocked
+receipt popup leaves the accepted-order prompt with a manual retry link.
+Reopening/reloading the receipt does not automatically resubmit a consumed
+automatic print request. Only explicit retries can send another request.
+
+There is no physical-printer acknowledgement or automatic retry queue. Check
+the app/printer before retrying to avoid duplicate receipts. Printing failures
+never undo order acceptance. Actual USB/Bluetooth transport, physical QR
+scannability, paper feed and printing must be tested on the target hardware.
+#### Windows direct printing with QZ Tray
+
+The **QZ Tray direct print** method bypasses the Windows/browser print dialog.
+It requires local setup; selecting it cannot install software or connect an
+unconfigured printer:
+
+1. Connect the Epson thermal printer to the Windows laptop by USB.
+2. Install the exact model's Epson Windows driver and verify a Windows test page.
+   The installed queue must support raw ESC/POS printing (Epson TM-series
+   drivers commonly support raw alongside normal printing).
+3. Install and start [QZ Tray](https://qz.io/download/) on that laptop.
+4. In the admin hamburger's printer settings choose **QZ Tray direct print**,
+   select the roll width, click **Find printers**, and choose the exact Epson
+   queue. Do not select an office/label printer: these receipts contain ESC/POS.
+5. Leave automatic initiation enabled to send the receipt after acceptance.
+   Manual printing uses the same saved method and queue.
+
+The connector uses a secure WebSocket to QZ on localhost. No printer is chosen
+by fuzzy matching or assumed from the Windows default. A missing bridge, missing
+printer or rejected job shows an error; it never silently falls back to the
+system dialog or another printer. QZ submission is not confirmation of physical
+printing. No automatic retries are performed.
+
+QZ's connection/request security prompts are retained. This integration is
+unsigned; **silent printing is not enabled**. Suppressing QZ's prompts requires
+[trusted certificate and message-signing configuration](https://qz.io/docs/signing)
+and may require a QZ license/certificate purchase or administrator-managed trust.
+No private signing keys are included in this repository or sent to the browser.
+Android uses RawBT instead; QZ Tray is a desktop helper.
+
+The unmodified QZ JavaScript connector 2.2.5 and upstream license are vendored
+under `static/customer/vendor/qz-tray/`; no CDN script runs on admin pages.
+Source: [qzind/tray](https://github.com/qzind/tray/tree/f953628b2068c308212cf2d426e3711fe56937d4).
+The npm `qz-tray@2.2.5` archive was verified against its registry SHA-512:
+`ZPdjFLX1K9j+9v49ertN/QABBhPjUQLQSAQLkSWBrkHLpSv7/rTLLx0NcNMAquCq+WV7Ep4Aw00NJOXMQuMXOA==`.
+Preserve the LGPL-2.1 license and notices when updating or distributing it.
+Run the focused connector tests with `node --test customer/printing.test.cjs`
+when Node.js is available.
 
 Delivery bands specify the inclusive maximum driving distance and charge.
 Distances beyond the last band use the separate beyond-band charge; the optional

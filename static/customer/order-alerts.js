@@ -86,7 +86,7 @@ document.addEventListener("DOMContentLoaded", () => {
         title.textContent = "Order accepted";
         summary.textContent = "Your order is ready to print.";
         document.getElementById("order-accepted-number").textContent = `#${order.number}`;
-        document.getElementById("order-accepted-print").href = order.print_url;
+        document.getElementById("order-accepted-print").href = window.HotelPrinting.receiptUrl(order.print_url, true);
         error.hidden = true;
         if (!dialog.hasAttribute("open")) {
             if (typeof dialog.showModal === "function") dialog.showModal();
@@ -167,6 +167,13 @@ document.addEventListener("DOMContentLoaded", () => {
         const button = submittedForm.querySelector("button");
         button.disabled = true;
         error.hidden = true;
+        let printWindow = null;
+        let receiptOpened = false;
+        let accepted = false;
+        if (window.HotelPrinting.getSettings().automatic) {
+            // Reserve the tab during the user gesture, before awaiting the acceptance response.
+            printWindow = window.HotelPrinting.reserveReceiptWindow();
+        }
         try {
             const response = await fetch(submittedForm.action, {
                 method: "POST",
@@ -184,22 +191,38 @@ document.addEventListener("DOMContentLoaded", () => {
             } else {
                 const result = await response.json();
                 if (!result.accepted || !result.order) throw new Error("Accept response was invalid.");
+                accepted = true;
                 updateAcceptedOrder(result.order, submittedForm);
                 if (currentOrder && currentOrder.id === result.order.id) {
                     currentOrder = null;
                 }
                 showAccepted(result.order);
+                if (window.HotelPrinting.getSettings().automatic) {
+                    if (printWindow && !printWindow.closed) {
+                        printWindow.location.replace(window.HotelPrinting.receiptUrl(result.order.print_url, true));
+                        receiptOpened = true;
+                        summary.textContent = "Receipt opened on this device. Check the printer before retrying.";
+                        dismiss();
+                    } else {
+                        error.textContent = "Order accepted, but the receipt window was blocked or closed. Use Print order to retry.";
+                        error.hidden = false;
+                    }
+                }
                 await refresh();
             }
         } catch (exception) {
-            console.error("Could not accept the order.", exception);
+            console.error("Order acceptance or print preparation failed.", exception);
+            const message = accepted
+                ? "Order accepted, but printing could not start. Open the order receipt to retry."
+                : "Could not confirm acceptance. Check the order status and connection before trying again.";
             if (dialog.hasAttribute("open")) {
-                error.textContent = "Could not accept the order. Check your connection and try again.";
+                error.textContent = message;
                 error.hidden = false;
             } else {
-                showError("Could not accept the order. Check your connection and try again.");
+                showError(message);
             }
         } finally {
+            if (printWindow && !receiptOpened && !printWindow.closed) printWindow.close();
             button.disabled = false;
         }
     });

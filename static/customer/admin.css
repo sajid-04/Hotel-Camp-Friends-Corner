@@ -135,6 +135,10 @@ body:not(.login) #branding, body:not(.login) #site-name { min-width: 0; }
     cursor: pointer;
 }
 .hotel-order-actions button:hover, .hotel-accept-form button:hover { background: #24455a; }
+.hotel-printer-settings select { max-width: 100%; padding: 8px; }
+.hotel-printer-settings input[type="text"] { box-sizing: border-box; max-width: 100%; padding: 8px; }
+.hotel-printer-settings label { font-size: .9rem; }
+.hotel-printer-settings p { white-space: normal; }
 .hotel-order-detail {
     display: flex;
     flex-wrap: wrap;

@@ -173,7 +173,7 @@ def checkout(request):
         if request.method == 'POST'
         else request.GET.get('fulfillment', Order.Fulfillment.DELIVERY)
     )
-    if fulfillment not in Order.Fulfillment.values:
+    if fulfillment not in (Order.Fulfillment.DELIVERY, Order.Fulfillment.TAKEAWAY):
         messages.error(request, 'Please choose takeaway or delivery in your cart.')
         return redirect('cart')
     checkout_url = f"{reverse('checkout')}?{urlencode({'fulfillment': fulfillment})}"

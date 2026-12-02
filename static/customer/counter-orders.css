@@ -1,0 +1,50 @@
+.counter-header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 16px; margin-bottom: 22px; }
+#counter-error[hidden] { display: none; }
+.counter-header h2 { font-size: 1.5rem; margin: 6px 0; }
+.counter-eyebrow { color: #8a6500; font-weight: bold; font-size: .75rem; letter-spacing: .12em; }
+.counter-workspace { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(330px, 1fr); gap: 24px; align-items: start; }
+.counter-menu, .counter-ticket, .counter-saved { min-width: 0; background: var(--body-bg); border: 1px solid var(--border-color); border-radius: 16px; padding: 20px; }
+.counter-ticket { position: sticky; top: 16px; }
+.counter-ticket h2 { margin: 0 0 14px; }
+.counter-ticket h2 span { font-size: .9rem; background: #123047; color: #fff; padding: 4px 9px; border-radius: 16px; }
+.counter-workspace label { display: block; margin: 12px 0 6px; font-weight: bold; }
+.counter-workspace input:not([type="hidden"]), .counter-workspace textarea { box-sizing: border-box; width: 100%; min-height: 42px; padding: 10px; border-radius: 8px; border: 1px solid var(--border-color); font: inherit; }
+.counter-workspace button { font: inherit; cursor: pointer; }
+.counter-chips { display: flex; gap: 8px; overflow-x: auto; padding: 10px 0; }
+.counter-chips button { flex-shrink: 0; padding: 9px 12px; border: 1px solid var(--border-color); border-radius: 20px; color: var(--body-fg); background: var(--darkened-bg); }
+.counter-chips button[aria-pressed="true"], .counter-types button[aria-pressed="true"], .counter-tables button[aria-pressed="true"] { background: #123047; color: #fff; border-color: #123047; }
+.counter-dishes { display: grid; grid-template-columns: repeat(auto-fill, minmax(155px, 1fr)); gap: 12px; max-height: 72vh; overflow-y: auto; padding: 6px 2px; }
+.counter-dish { display: flex; flex-direction: column; justify-content: space-between; gap: 14px; text-align: left; min-height: 112px; padding: 16px; border: 1px solid var(--border-color); border-radius: 12px; background: var(--darkened-bg); color: var(--body-fg); }
+.counter-dish strong { font-size: 1rem; line-height: 1.4; }
+.counter-dish span { color: #8a6500; font-weight: bold; }
+.counter-dish:enabled:hover { border-color: #b89b45; box-shadow: 0 3px 12px #0001; }
+.counter-workspace button:focus-visible { outline: 3px solid #bc9b30; outline-offset: 2px; }
+.counter-dish:disabled { opacity: .55; cursor: not-allowed; }
+.counter-types { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.counter-types button, .counter-tables button { padding: 12px 8px; border-radius: 8px; border: 1px solid var(--border-color); color: var(--body-fg); background: var(--darkened-bg); }
+.counter-tables { display: grid; grid-template-columns: repeat(auto-fill, minmax(65px, 1fr)); gap: 8px; margin-bottom: 16px; }
+.counter-lines { margin: 18px 0; }
+.counter-line { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 0; border-bottom: 1px solid var(--border-color); }
+.counter-line small { display: block; margin-top: 5px; }
+.counter-quantity { display: flex; align-items: center; gap: 8px; }
+.counter-quantity button { width: 32px; height: 34px; border: 1px solid var(--border-color); border-radius: 6px; color: var(--body-fg); background: var(--darkened-bg); }
+.counter-contact { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.counter-hint, .counter-search p { color: var(--body-quiet-color); font-size: .85rem; }
+.counter-totals { padding: 10px 0; margin-top: 12px; border-top: 1px dashed var(--border-color); }
+.counter-totals p { display: flex; justify-content: space-between; gap: 12px; }
+.counter-total { font-size: 1.3rem; }
+.counter-save { width: 100%; min-height: 50px; border: 0; border-radius: 10px; background: #123047; color: #fff; font-weight: bold !important; }
+.counter-save:disabled { opacity: .6; cursor: wait; }
+.counter-saved { margin-bottom: 20px; border-color: #738855; }
+.counter-actions { display: flex; flex-wrap: wrap; gap: 16px; }
+.counter-actions a { display: inline-block; padding: 12px 16px; background: #123047; color: #fff; border-radius: 8px; }
+@media (max-width: 850px) {
+    .counter-workspace { grid-template-columns: minmax(0, 1fr); }
+    .counter-ticket { position: static; }
+    .counter-dishes { max-height: 48vh; }
+}
+@media (max-width: 450px) {
+    .counter-menu, .counter-ticket { padding: 14px; }
+    .counter-contact { grid-template-columns: 1fr; gap: 0; }
+    .counter-dishes { grid-template-columns: 1fr 1fr; }
+}

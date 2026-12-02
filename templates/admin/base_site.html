@@ -38,6 +38,9 @@
             <div class="hotel-menu-section">
                 <h3>Quick links</h3>
                 <a class="hotel-menu-link" href="{% url 'admin:index' %}">Admin home</a>
+                {% if perms.customer.add_order and perms.customer.change_order and perms.customer.view_order %}
+                <a class="hotel-menu-link" href="{% url 'admin:customer_order_counter' %}">Counter orders + KOT</a>
+                {% endif %}
                 {% if perms.customer.view_order %}
                 <a class="hotel-menu-link" href="{% url 'hotel_dashboard' %}">Order reports</a>
                 {% endif %}
@@ -64,6 +67,11 @@
             </div>
             {% endfor %}
         </nav>
+        {% if perms.customer.view_order %}
+        <div class="hotel-menu-section">
+            {% include "customer/includes/printer_settings.html" %}
+        </div>
+        {% endif %}
         <div class="hotel-menu-section">
             <h3>{% translate 'Recent actions' %}</h3>
             {% load log %}

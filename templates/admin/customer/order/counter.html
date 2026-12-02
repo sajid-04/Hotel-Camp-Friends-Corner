@@ -1,0 +1,89 @@
+{% extends "admin/base_site.html" %}
+{% load static %}
+{% block extrastyle %}
+{{ block.super }}
+<link rel="stylesheet" href="{% static 'customer/counter-orders.css' %}">
+<script src="{% static 'customer/counter-orders.js' %}" defer></script>
+{% endblock %}
+{% block content %}
+<div class="counter-header">
+    <div><p class="counter-eyebrow">WALK-IN &amp; COUNTER SERVICE</p><h2>Take an order. Send it to the kitchen.</h2>
+        <p>Tap a dish, adjust quantities, select a table or order type, and print the KOT.</p></div>
+    <a href="{% url 'admin:customer_order_changelist' %}?source__exact=counter">Counter order history</a>
+</div>
+<noscript><p class="errornote">Enable JavaScript to use the counter menu and printer controls.</p></noscript>
+<section id="counter-saved" class="counter-saved" hidden aria-live="polite">
+    <h2 id="counter-saved-title"></h2><p id="counter-saved-message"></p>
+    <div class="counter-actions">
+        <a id="counter-kot" target="_blank" rel="noopener">Print KOT / retry</a>
+        <a id="counter-detail">View saved order</a>
+        <a href="{% url 'admin:customer_order_counter' %}">New counter order</a>
+    </div>
+</section>
+<p id="counter-error" class="errornote" role="alert" {% if not form.errors %}hidden{% endif %}>{{ form.non_field_errors }}</p>
+<form id="counter-order-form" method="post">
+    {% csrf_token %}{{ form.request_id }}{{ form.items }}
+    <div hidden>{{ form.fulfillment }}</div>
+    <input type="hidden" name="dining_table" id="id_dining_table" value="{{ form.dining_table.value|default_if_none:'' }}">
+    <div class="counter-workspace">
+        <section class="counter-menu" aria-label="Choose menu items">
+            <div class="counter-search">
+                <label for="counter-search">Find a dish or portion</label>
+                <input type="search" id="counter-search" placeholder="Search biryani, chicken, half..." autocomplete="off">
+                <p>Only currently available items can be ordered.</p>
+            </div>
+            <nav id="counter-categories" class="counter-chips" aria-label="Menu categories"></nav>
+            <div id="counter-dishes" class="counter-dishes"></div>
+        </section>
+        <aside class="counter-ticket" aria-label="Current counter order">
+            <h2>Your order <span id="counter-item-count">0</span></h2>
+            <div id="counter-types" class="counter-types" aria-label="Order type">
+                <button type="button" data-type="dine_in">Dine-in</button>
+                <button type="button" data-type="takeaway">Takeaway</button>
+                <button type="button" data-type="delivery">Delivery</button>
+            </div>
+            {{ form.fulfillment.errors }}
+            <section id="counter-table-section">
+                <h3>Room &amp; table</h3>
+                <nav id="counter-rooms" class="counter-chips" aria-label="Dining rooms"></nav>
+                <div id="counter-tables" class="counter-tables"></div>
+                {{ form.dining_table.errors }}
+                {% if perms.customer.add_diningtable %}<p><a href="{% url 'admin:customer_diningtable_add' %}" target="_blank" rel="noopener">Add a table in admin</a> · refresh this screen after adding.</p>{% endif %}
+            </section>
+            <div id="counter-lines" class="counter-lines"></div>{{ form.items.errors }}
+            <div class="counter-contact">
+                <div>{{ form.customer_name.label_tag }}{{ form.customer_name }}{{ form.customer_name.errors }}</div>
+                <div>{{ form.mobile.label_tag }}{{ form.mobile }}{{ form.mobile.errors }}</div>
+            </div>
+            <p class="counter-hint">Customer name and phone are optional.</p>
+            <section id="counter-delivery" hidden>
+                <h3>Delivery details</h3>
+                <p class="counter-hint">Manager-entered charge; no automatic distance quote on this screen.</p>
+                <div>{{ form.address.label_tag }}{{ form.address }}{{ form.address.errors }}</div>
+                <div class="counter-contact">
+                    <div>{{ form.city.label_tag }}{{ form.city }}{{ form.city.errors }}</div>
+                    <div>{{ form.pincode.label_tag }}{{ form.pincode }}{{ form.pincode.errors }}</div>
+                </div>
+                <div>{{ form.delivery_charge.label_tag }}{{ form.delivery_charge }}{{ form.delivery_charge.errors }}</div>
+                <details><summary>Optional location QR</summary>
+                    <p>Enter both Google Maps coordinates to include a delivery-location QR.</p>
+                    <div class="counter-contact">
+                        <div>{{ form.latitude.label_tag }}{{ form.latitude }}{{ form.latitude.errors }}</div>
+                        <div>{{ form.longitude.label_tag }}{{ form.longitude }}{{ form.longitude.errors }}</div>
+                    </div>
+                </details>
+            </section>
+            <div>{{ form.kitchen_notes.label_tag }}{{ form.kitchen_notes }}{{ form.kitchen_notes.errors }}</div>
+            <div class="counter-totals">
+                <p><span>Subtotal</span><strong id="counter-subtotal">Rs. 0.00</strong></p>
+                <p><span>Delivery</span><strong id="counter-charge">Rs. 0.00</strong></p>
+                <p class="counter-total"><span>Total</span><strong id="counter-total">Rs. 0.00</strong></p>
+            </div>
+            <button type="submit" id="counter-save" class="counter-save">Save order &amp; print KOT</button>
+            <p class="counter-hint">Saved as confirmed. KOT includes quantities, prices, total, table/type, and kitchen notes.
+                Printing uses this browser's printer settings in the hamburger menu.</p>
+        </aside>
+    </div>
+</form>
+{{ catalog|json_script:"counter-catalog" }}
+{% endblock %}

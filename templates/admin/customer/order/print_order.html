@@ -40,7 +40,8 @@
             .receipt { margin: 0; }
         }
     </style>
-    <script src="{% static 'customer/receipt-print.js' %}" defer></script>
+    <script src="{% static 'customer/printing.js' %}?v=2" data-qz-src="{% static 'customer/vendor/qz-tray/qz-tray.js' %}" defer></script>
+    <script src="{% static 'customer/receipt-print.js' %}?v=2" defer></script>
 </head>
 <body>
     <section class="controls" aria-label="Receipt printing">
@@ -57,16 +58,25 @@
             Set the same paper width in printer settings, scale to 100%, and turn off headers and footers.</p>
         <p>USB/Bluetooth printing requires a compatible printer driver or print service.
             Connecting Bluetooth alone does not make a printer available to the browser.</p>
+        <details>
+            <summary>Printer settings</summary>
+            {% include "customer/includes/printer_settings.html" %}
+        </details>
+        <p id="print-status" role="status"></p>
+        <a id="rawbt-handoff" hidden>Open RawBT to print this receipt</a>
         <p id="print-error" role="alert" hidden></p>
     </section>
     <main class="receipt" aria-label="Order receipt">
         <header>
             <h1>Hotel Camp<br>Friends Corner</h1>
+            {% if is_kot %}<h2>KITCHEN ORDER TICKET</h2>{% endif %}
             <h2>Order #{{ order.order_number }}</h2>
             <p>{{ order.created_at|timezone:"Asia/Kolkata"|date:"d M Y H:i" }} IST<br>
                 <strong>{{ order.get_fulfillment_display|upper }}</strong></p>
         </header>
-        <p class="rule"><strong>{{ order.customer_name }}</strong><br>Phone: {{ order.mobile }}</p>
+        {% if order.table_label %}<p class="rule"><strong>{{ order.table_label }}</strong></p>{% endif %}
+        {% if order.customer_name or order.mobile %}<p class="rule"><strong>{{ order.customer_name }}</strong>{% if order.mobile %}<br>Phone: {{ order.mobile }}{% endif %}</p>{% endif %}
+        {% if is_kot and order.kitchen_notes %}<p class="rule"><strong>Kitchen notes:</strong><br>{{ order.kitchen_notes|linebreaksbr }}</p>{% endif %}
         <table>
             <thead><tr><th scope="col">Item</th><th scope="col" class="qty">Qty</th><th scope="col" class="amount">Rs.</th></tr></thead>
             <tbody>
@@ -84,7 +94,7 @@
             <p><span>Delivery cost</span><span>₹{{ order.delivery_charge|floatformat:2 }}</span></p>
             <p class="grand-total"><span>TOTAL</span><span>₹{{ order.total|floatformat:2 }}</span></p>
         </section>
-        <p>Payment: {% if order.fulfillment == 'takeaway' %}Cash on collection{% else %}Cash on delivery{% endif %}</p>
+        <p>Payment: {% if order.fulfillment == 'takeaway' %}Cash on collection{% elif order.fulfillment == 'dine_in' %}Cash at counter{% else %}Cash on delivery{% endif %}</p>
         {% if order.fulfillment == 'delivery' %}
         <section class="rule" aria-label="Delivery details">
             <strong>Deliver to</strong>
@@ -103,7 +113,7 @@
             </div>
         </section>
         {% endif %}
-        <footer class="rule">Thank you! Visit again.</footer>
+        <footer class="rule">{% if is_kot %}Kitchen copy{% else %}Thank you! Visit again.{% endif %}</footer>
     </main>
 </body>
 </html>

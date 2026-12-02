@@ -4,6 +4,7 @@ from xml.etree import ElementTree
 from datetime import timedelta
 from decimal import Decimal
 from unittest.mock import patch
+from uuid import uuid4
 
 from django.contrib.admin.models import LogEntry
 from django.contrib.auth.models import Permission, User
@@ -11,7 +12,7 @@ from django.test import TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
-from .models import CategoryItem, DeliveryBand, DeliverySettings, HotelSettings, MenuCategory, MenuItem, MenuVariant, Order, OrderItem
+from .models import CategoryItem, DeliveryBand, DeliverySettings, DiningRoom, DiningTable, HotelSettings, MenuCategory, MenuItem, MenuVariant, Order, OrderItem
 from .menu_catalog import get_menu_catalog
 from .views import get_driving_distance_km
 
@@ -133,6 +134,11 @@ class CheckoutOrderTests(TestCase):
 
         self.assertNotContains(takeaway, 'id="checkoutDelivery"')
         self.assertContains(delivery, 'id="checkoutDelivery"')
+
+    def test_public_checkout_rejects_counter_dine_in(self):
+        response = self.client.post(reverse('checkout'), self.order_payload(fulfillment='dine_in'))
+        self.assertRedirects(response, reverse('cart'))
+        self.assertFalse(Order.objects.exists())
 
     @patch('customer.views.get_driving_distance_km', return_value=3.25)
     def test_delivery_quote_and_order_do_not_require_house_number(self, get_distance):
@@ -760,6 +766,58 @@ class HotelManagementTests(TestCase):
                 self.assertEqual(bool(response.context['location_qr']), has_qr)
                 self.assertEqual('No pinned location saved.' in response.content.decode(), warning)
 
+    def test_direct_receipt_contains_totals_and_qr_graphics_for_delivery_only(self):
+        order = Order.objects.create(
+            customer=self.customer, customer_name='Delivery Customer', mobile='9876543210',
+            fulfillment=Order.Fulfillment.DELIVERY, address='House 10', city='Belagavi',
+            pincode='590001', latitude=Decimal('15.860000'), longitude=Decimal('74.500000'),
+            subtotal=150, delivery_charge=25, total=175,
+        )
+        OrderItem.objects.create(order=order, name='Test Dish', quantity=3, unit_price=50)
+        staff = User.objects.create_superuser('staff', 'staff@example.com', 'test-password')
+        self.client.force_login(staff)
+        url = reverse('admin:customer_order_print', args=[order.pk])
+        for paper in ('58', '80'):
+            with self.subTest(paper=paper):
+                response = self.client.get(url, {'format': 'escpos', 'paper': paper})
+                self.assertEqual(response.status_code, 200)
+                data = b64decode(response.json()['data'], validate=True)
+                for text in (b'Hotel Camp Friends Corner', b'Test Dish', b'3 x 50.00',
+                             b'Rs. 150.00', b'Rs. 25.00', b'Rs. 175.00', b'House 10'):
+                    self.assertIn(text, data)
+                self.assertIn(b'\x1b*\x21', data)
+                self.assertIn(b'Scan for delivery location', data)
+        order.fulfillment = Order.Fulfillment.TAKEAWAY
+        order.save()
+        data = b64decode(self.client.get(url, {'format': 'escpos'}).json()['data'])
+        self.assertNotIn(b'\x1b*\x21', data)
+        self.assertNotIn(b'House 10', data)
+        self.assertEqual(self.client.get(url, {'format': 'escpos', 'paper': '99'}).status_code, 400)
+        order.refresh_from_db()
+        self.assertEqual(order.status, Order.Status.NEW)
+
+    def test_direct_receipt_rejects_unsupported_text_without_corrupting_it(self):
+        order = Order.objects.create(
+            customer=self.customer, customer_name='Customer', mobile='9876543210',
+            fulfillment=Order.Fulfillment.TAKEAWAY, subtotal=100, delivery_charge=0, total=100,
+        )
+        staff = User.objects.create_superuser('staff', 'staff@example.com', 'test-password')
+        self.client.force_login(staff)
+        url = reverse('admin:customer_order_print', args=[order.pk])
+        for name in ('Customer \u0905', 'Customer \x1b@'):
+            with self.subTest(name=name):
+                order.customer_name = name
+                order.save()
+                response = self.client.get(url, {'format': 'escpos'})
+                self.assertEqual(response.status_code, 422)
+                self.assertIn('Use system printing', response.json()['error'])
+                self.assertNotIn('data', response.json())
+        self.client.force_login(self.customer)
+        self.assertEqual(self.client.get(url, {'format': 'escpos'}).status_code, 302)
+        viewer = User.objects.create_user('no-order-access', password='test-password', is_staff=True)
+        self.client.force_login(viewer)
+        self.assertEqual(self.client.get(url, {'format': 'escpos'}).status_code, 403)
+
     @patch('customer.views.get_menu_catalog', side_effect=ValueError('conflict'))
     def test_conflicting_menu_blocks_checkout(self, catalog):
         with self.assertLogs('customer.views', level='ERROR'):
@@ -797,3 +855,198 @@ class HotelManagementTests(TestCase):
         self.assertEqual(post.call_args.kwargs['json']['origin']['location']['latLng'], {
             'latitude': 15.9, 'longitude': 74.6,
         })
+
+
+class CounterOrderTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.manager = User.objects.create_superuser('counter-manager', 'manager@example.com', 'test-password')
+        cls.table = DiningTable.objects.create(room=DiningRoom.objects.get(name='Family'), name='F1')
+        cls.variant = MenuVariant.objects.get(item__name='Plain Rice')
+
+    def setUp(self):
+        self.client.force_login(self.manager)
+        self.url = reverse('admin:customer_order_counter')
+
+    def payload(self, **overrides):
+        data = {
+            'request_id': str(uuid4()), 'fulfillment': 'dine_in', 'dining_table': str(self.table.pk),
+            'items': json.dumps([{'id': self.variant.pk, 'quantity': 2, 'price': str(self.variant.price)}]),
+            'kitchen_notes': 'Less spicy',
+        }
+        data.update(overrides)
+        return data
+
+    def submit(self, data):
+        return self.client.post(self.url, data, HTTP_ACCEPT='application/json')
+
+    def test_counter_screen_and_room_table_management(self):
+        page = self.client.get(self.url)
+        for text in ('Save order &amp; print KOT', 'counter-catalog', 'Dine-in', 'General', 'Family', 'F1'):
+            self.assertContains(page, text)
+        self.assertContains(self.client.get(reverse('admin:index')), 'Counter orders + KOT')
+        self.assertEqual(self.client.get(reverse('admin:customer_order_add')).status_code, 403)
+        response = self.client.post(reverse('admin:customer_diningtable_add'), {
+            'room': str(self.table.room_id), 'name': 'F2', 'available': 'on', '_save': 'Save',
+        })
+        self.assertEqual(response.status_code, 302)
+        self.assertTrue(DiningTable.objects.filter(room=self.table.room, name='F2').exists())
+
+    def test_save_confirmed_order_and_print_kot_with_historical_table(self):
+        response = self.submit(self.payload(subtotal='1', total='1', delivery_charge='500'))
+        self.assertEqual(response.status_code, 201)
+        order = Order.objects.get()
+        self.assertIsNone(order.customer)
+        self.assertEqual(order.created_by, self.manager)
+        self.assertEqual(order.source, Order.Source.COUNTER)
+        self.assertEqual(order.status, Order.Status.CONFIRMED)
+        self.assertEqual(order.subtotal, Decimal('180.00'))
+        self.assertEqual(order.total, Decimal('180.00'))
+        self.assertEqual(order.items.get().quantity, 2)
+        self.assertEqual(LogEntry.objects.get(object_id=str(order.pk)).user, self.manager)
+        self.table.room.name = 'Renamed room'
+        self.table.room.save()
+        self.table.name = 'Renamed table'
+        self.table.save()
+        kot_url = response.json()['kot_url']
+        page = self.client.get(kot_url)
+        for text in ('KITCHEN ORDER TICKET', 'Family / Table F1', 'Less spicy', 'Plain Rice', '180.00', 'Cash at counter'):
+            self.assertContains(page, text)
+        for paper in ('58', '80'):
+            data = b64decode(self.client.get(kot_url, {'format': 'escpos', 'paper': paper}).json()['data'])
+            for text in (b'KITCHEN ORDER TICKET', b'Family / Table F1', b'Less spicy', b'2 x 90.00', b'Rs. 180.00'):
+                self.assertIn(text, data)
+        bill = self.client.get(reverse('admin:customer_order_print', args=[order.pk]))
+        self.assertNotContains(bill, 'KITCHEN ORDER TICKET')
+        self.assertNotContains(bill, 'Less spicy')
+        self.assertEqual(self.client.get(reverse('admin:customer_order_pending_alerts')).json()['pending_ids'], [])
+        self.assertEqual(Order.objects.count(), 1)
+
+    def test_delivery_uses_manual_charge_and_optional_location_qr(self):
+        for coordinates in ({}, {'latitude': '0.000000', 'longitude': '0.000000'}):
+            with self.subTest(coordinates=coordinates):
+                response = self.submit(self.payload(
+                    fulfillment='delivery', address='Counter delivery address',
+                    delivery_charge='27.50', **coordinates,
+                ))
+                self.assertEqual(response.status_code, 201)
+                order = Order.objects.get(order_number=response.json()['number'])
+                self.assertIsNone(order.dining_table)
+                self.assertEqual(order.table_label, '')
+                self.assertEqual(order.total, Decimal('207.50'))
+                self.assertIsNone(order.delivery_distance_km)
+                page = self.client.get(response.json()['kot_url'])
+                self.assertEqual(bool(page.context['location_qr']), bool(coordinates))
+                self.assertContains(page, 'Counter delivery address')
+
+    def test_takeaway_discards_stale_delivery_and_table_fields(self):
+        response = self.submit(self.payload(
+            fulfillment='takeaway', address='Old address', city='Old city', delivery_charge='500',
+            latitude='15.000000', longitude='74.000000',
+        ))
+        self.assertEqual(response.status_code, 201)
+        order = Order.objects.get()
+        self.assertEqual(order.total, Decimal('180.00'))
+        self.assertEqual(order.delivery_charge, 0)
+        self.assertEqual(order.address, '')
+        self.assertIsNone(order.latitude)
+        self.assertIsNone(order.dining_table)
+
+    def test_request_retry_does_not_duplicate_or_reprint_after_menu_changes(self):
+        data = self.payload()
+        first = self.submit(data)
+        self.assertEqual(first.status_code, 201)
+        self.variant.available = False
+        self.variant.save()
+        retry = self.submit(data)
+        self.assertEqual(retry.status_code, 200)
+        self.assertFalse(retry.json()['created'])
+        self.assertEqual(first.json()['number'], retry.json()['number'])
+        self.assertEqual(Order.objects.count(), 1)
+        self.assertEqual(OrderItem.objects.count(), 1)
+        self.assertEqual(LogEntry.objects.filter(object_id=str(Order.objects.get().pk)).count(), 1)
+        changed = self.submit({**data, 'kitchen_notes': 'Changed order'})
+        self.assertEqual(changed.status_code, 409)
+        self.assertEqual(Order.objects.count(), 1)
+        other = User.objects.create_superuser('other-manager', 'other@example.com', 'test-password')
+        self.client.force_login(other)
+        self.assertEqual(self.submit(data).status_code, 403)
+
+    def test_counter_validation_rejects_invalid_items_and_unavailable_menu(self):
+        invalid_items = (
+            [], None, [{'id': self.variant.pk, 'quantity': True, 'price': '90'}],
+            [{'id': self.variant.pk, 'quantity': 100, 'price': '90'}],
+            [{'id': self.variant.pk, 'quantity': 1, 'price': 'NaN'}],
+            [{'id': self.variant.pk, 'quantity': 1, 'price': '1'}],
+            [{'id': self.variant.pk, 'quantity': 1, 'price': '90'}] * 2,
+            [{'id': self.variant.pk, 'quantity': 1, 'price': '90'}] * 51,
+        )
+        for items in invalid_items:
+            with self.subTest(items=items):
+                response = self.submit(self.payload(items=json.dumps(items)))
+                self.assertEqual(response.status_code, 400)
+                self.assertIn('Items:', response.json()['error'])
+        for obj in (self.variant, self.variant.item, self.variant.item.categories.first()):
+            with self.subTest(unavailable=type(obj).__name__):
+                obj.available = False
+                obj.save()
+                self.assertEqual(self.submit(self.payload()).status_code, 400)
+                obj.available = True
+                obj.save()
+        self.assertFalse(Order.objects.exists())
+
+    def test_table_and_delivery_validation(self):
+        cases = (
+            {'dining_table': ''},
+            {'mobile': '123'},
+            {'fulfillment': 'delivery', 'address': '', 'delivery_charge': '0'},
+            {'fulfillment': 'delivery', 'address': 'House', 'delivery_charge': ''},
+            {'fulfillment': 'delivery', 'address': 'House', 'delivery_charge': '-1'},
+            {'fulfillment': 'delivery', 'address': 'House', 'delivery_charge': '1.005'},
+            {'fulfillment': 'delivery', 'address': 'House', 'delivery_charge': '0', 'latitude': '15'},
+            {'fulfillment': 'delivery', 'address': 'House', 'delivery_charge': '0', 'latitude': '91', 'longitude': '74'},
+        )
+        for overrides in cases:
+            with self.subTest(overrides=overrides):
+                self.assertEqual(self.submit(self.payload(**overrides)).status_code, 400)
+        for obj in (self.table, self.table.room):
+            obj.available = False
+            obj.save()
+            self.assertEqual(self.submit(self.payload()).status_code, 400)
+            obj.available = True
+            obj.save()
+        self.assertFalse(Order.objects.exists())
+
+    def test_total_limit_and_atomic_order_items(self):
+        self.variant.price = Decimal('999999.99')
+        self.variant.save()
+        other = MenuVariant.objects.get(item__name='Chicken Dum Biryani')
+        other.price = self.variant.price
+        other.save()
+        response = self.submit(self.payload(items=json.dumps([
+            {'id': variant.pk, 'quantity': 99, 'price': str(variant.price)}
+            for variant in (self.variant, other)
+        ])))
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('exceeds', response.json()['error'])
+        self.assertFalse(Order.objects.exists())
+        with patch('customer.admin.OrderItem.objects.bulk_create', side_effect=RuntimeError('Test item failure')):
+            with self.assertRaises(RuntimeError):
+                self.submit(self.payload())
+        self.assertFalse(Order.objects.exists())
+
+    def test_counter_permissions_and_csrf(self):
+        from django.test import Client
+
+        staff = User.objects.create_user('counter-staff', password='test-password', is_staff=True)
+        self.client.force_login(staff)
+        for permission in ('view_order', 'change_order'):
+            staff.user_permissions.add(Permission.objects.get(codename=permission))
+        self.assertEqual(self.client.get(self.url).status_code, 403)
+        self.assertEqual(self.submit(self.payload()).status_code, 403)
+        staff.user_permissions.add(Permission.objects.get(codename='add_order'))
+        self.assertEqual(self.client.get(self.url).status_code, 200)
+        csrf_client = Client(enforce_csrf_checks=True)
+        csrf_client.force_login(staff)
+        self.assertEqual(csrf_client.post(self.url, self.payload()).status_code, 403)
+        self.assertFalse(Order.objects.exists())

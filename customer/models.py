@@ -129,10 +129,42 @@ class DeliveryBand(models.Model):
         return f"Up to {self.max_distance_km} km: ₹{self.charge}"
 
 
+class DiningRoom(models.Model):
+    id = models.AutoField(primary_key=True)
+    name = models.CharField(max_length=60, unique=True)
+    position = models.PositiveIntegerField(default=0)
+    available = models.BooleanField(default=True, verbose_name="active")
+
+    class Meta:
+        ordering = ("position", "name")
+
+    def __str__(self):
+        return self.name
+
+
+class DiningTable(models.Model):
+    id = models.AutoField(primary_key=True)
+    room = models.ForeignKey(DiningRoom, on_delete=models.PROTECT, related_name="tables")
+    name = models.CharField(max_length=30, verbose_name="table number / name")
+    available = models.BooleanField(default=True, verbose_name="active")
+
+    class Meta:
+        ordering = ("room__position", "room__name", "name")
+        constraints = [models.UniqueConstraint(fields=("room", "name"), name="unique_room_table")]
+
+    def __str__(self):
+        return f"{self.room.name} / Table {self.name}"
+
+
 class Order(models.Model):
+    class Source(models.TextChoices):
+        ONLINE = "online", "Online"
+        COUNTER = "counter", "Counter"
+
     class Fulfillment(models.TextChoices):
         DELIVERY = "delivery", "Delivery"
         TAKEAWAY = "takeaway", "Takeaway"
+        DINE_IN = "dine_in", "Dine-in"
 
     class Status(models.TextChoices):
         NEW = "new", "New"
@@ -153,9 +185,20 @@ class Order(models.Model):
         settings.AUTH_USER_MODEL,
         on_delete=models.PROTECT,
         related_name="restaurant_orders",
+        null=True, blank=True,
     )
-    customer_name = models.CharField(max_length=120)
-    mobile = models.CharField(max_length=10)
+    customer_name = models.CharField(max_length=120, blank=True)
+    mobile = models.CharField(max_length=10, blank=True)
+    source = models.CharField(max_length=10, choices=Source.choices, default=Source.ONLINE)
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="counter_orders",
+        null=True, blank=True,
+    )
+    dining_table = models.ForeignKey(DiningTable, on_delete=models.SET_NULL, null=True, blank=True)
+    table_label = models.CharField(max_length=120, blank=True)
+    kitchen_notes = models.CharField(max_length=500, blank=True)
+    counter_request_id = models.UUIDField(null=True, blank=True, unique=True, editable=False)
+    counter_fingerprint = models.CharField(max_length=64, blank=True, editable=False)
     fulfillment = models.CharField(
         max_length=10, choices=Fulfillment.choices, default=Fulfillment.DELIVERY
     )

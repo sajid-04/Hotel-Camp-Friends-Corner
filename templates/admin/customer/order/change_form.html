@@ -21,6 +21,7 @@
 
 {% block object-tools-items %}
 <li><a href="{% url 'admin:customer_order_print' original.pk %}">Print order</a></li>
+<li><a href="{% url 'admin:customer_order_kot' original.pk %}">Print KOT</a></li>
 {% if original.status == 'new' and has_change_permission %}
 <li>
     <form method="post" action="{% url 'admin:customer_order_accept' original.pk %}" class="hotel-accept-form js-accept-order">

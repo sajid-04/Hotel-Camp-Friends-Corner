@@ -1,0 +1,35 @@
+<div class="hotel-printer-settings">
+    <h3>Receipt printing on this device</h3>
+    <p>These preferences apply only to this browser. Printer connection is configured in Windows or RawBT.</p>
+    <p><label>Print method
+        <select data-print-setting="method">
+            <option value="system">System print dialog (computer / Android)</option>
+            <option value="rawbt">RawBT app (Android USB / Bluetooth)</option>
+            <option value="qz">QZ Tray direct print (Windows computer)</option>
+        </select>
+    </label></p>
+    <div data-qz-settings hidden>
+        <p><label>Installed printer name
+            <input type="text" data-print-setting="printer" placeholder="Select your Epson printer below">
+        </label></p>
+        <p><button type="button" data-find-printers>Find printers</button></p>
+        <p><label>Printers on this computer
+            <select data-installed-printers><option value="">Choose an installed printer</option></select>
+        </label></p>
+        <p><a href="https://qz.io/download/" target="_blank" rel="noopener">Download QZ Tray for Windows</a></p>
+        <p>Install the Epson driver and start QZ Tray first. This bypasses the system print dialog,
+            but QZ security prompts still apply. Silent printing requires trusted signing setup.</p>
+    </div>
+    <p><label>Paper width
+        <select data-print-setting="paper">
+            <option value="58">58 mm</option>
+            <option value="80">80 mm</option>
+        </select>
+    </label></p>
+    <p><label><input type="checkbox" data-print-setting="automatic" checked> Start printing after I accept an order</label></p>
+    <p><a href="https://play.google.com/store/apps/details?id=ru.a402d.rawbtprinter" target="_blank" rel="noopener">Install RawBT for Android</a></p>
+    <p>RawBT needs a compatible ESC/POS printer and its own USB/Bluetooth setup.
+        App/browser confirmation may be required. Bluetooth requires a Bluetooth-capable printer.
+        A handoff is not confirmation that paper printed.</p>
+    <p data-print-settings-status role="status"></p>
+</div>
