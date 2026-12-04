@@ -53,8 +53,25 @@
         <li>Order saving and payment are separate from printing. A print failure does not undo the order.
             Do not save another order just to reprint; use the saved receipt's Print button.</li>
         <li>Automatic print requests are consumed before submission. Reloading the same receipt does not reprint automatically.</li>
-        <li>Android/phone printing is not supported by this Windows QZ workflow. Open the order on the hotel computer.</li>
+        <li>Android app opening may require a tap on Open RawBT. Check the app and printer before retrying.</li>
     </ul>
+    <h2>Android mobile/tablet printing</h2>
+    <p>Install RawBT on Android and configure your Epson inside the app. Use a
+        compatible Bluetooth, USB OTG or LAN connection supported by your phone,
+        printer and RawBT. Normal Android receipts automatically request RawBT
+        with the fixed 80 mm ESC/POS receipt and cut command. If the browser blocks
+        app opening, tap <strong>Open RawBT</strong> on the receipt.</p>
+    <p>The website cannot confirm whether RawBT opened or paper printed, so a
+        handoff is not recorded as a successful print submission. Acceptance
+        stops the alarm independently of printing. iPhone/iPad direct printing
+        is not supported. Historical kitchen batch KOTs still use Windows QZ.</p>
+    <h2>Customer order acceptance</h2>
+    <p>Pending-order popups have no Print action. Accepting stops that order's
+        sound immediately and opens its receipt for automatic printing on the
+        accepting device. Other open devices check every second and stop when
+        they see acceptance; only the accepting device requests a print.
+        If the receipt window is blocked, use the accepted-order retry link.
+        Browser audio permissions, device volume and background suspension still apply.</p>
     <h2>Receipt details</h2>
     <p>Admin counter ordering is takeaway-only. Customer checkout still supports delivery and takeaway.
         Choose Unpaid / Cash, Paid / Cash, or Paid / UPI in the compact counter ticket.

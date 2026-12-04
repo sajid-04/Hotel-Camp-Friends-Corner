@@ -18,6 +18,7 @@ document.addEventListener("DOMContentLoaded", () => {
     let previousIds = null;
     let dismissedId = null;
     let checking = false;
+    let handledVersion = 0;
 
     function showError(message) {
         status.hidden = false;
@@ -60,7 +61,6 @@ document.addEventListener("DOMContentLoaded", () => {
         form.action = order.accept_url;
         form.hidden = !order.can_accept;
         document.getElementById("order-dialog-details").href = order.detail_url;
-        document.getElementById("order-dialog-print").href = window.HotelPrinting.receiptUrl(order.print_url, true);
     }
 
     function openDialog() {
@@ -128,10 +128,12 @@ document.addEventListener("DOMContentLoaded", () => {
     async function refresh() {
         if (checking) return;
         checking = true;
+        const version = handledVersion;
         try {
             const response = await fetch(root.dataset.pendingUrl, { credentials: "same-origin", cache: "no-store" });
             if (!response.ok || response.redirected) throw new Error(`Order alert request failed (${response.status}).`);
             const data = await response.json();
+            if (version !== handledVersion) return;
             if (!Array.isArray(data.pending_ids) || !data.pending_ids.every(Number.isSafeInteger) ||
                 !Array.isArray(data.sound_ids) ||
                 !data.sound_ids.every(id => Number.isSafeInteger(id) && data.pending_ids.includes(id)) ||
@@ -168,17 +170,17 @@ document.addEventListener("DOMContentLoaded", () => {
         if (!submittedForm.matches(".js-accept-order")) return;
         event.preventDefault();
         const button = submittedForm.querySelector("button");
+        if (button.disabled) return;
+        const acceptUrl = submittedForm.action;
         button.disabled = true;
         error.hidden = true;
         let printWindow = null;
         let receiptOpened = false;
         let accepted = false;
-        if (window.HotelPrinting.getSettings().automatic) {
-            // Reserve the tab during the user gesture, before awaiting the acceptance response.
-            printWindow = window.HotelPrinting.reserveReceiptWindow();
-        }
+        // Reserve the tab during the user gesture, before awaiting the acceptance response.
+        printWindow = window.HotelPrinting.reserveReceiptWindow();
         try {
-            const response = await fetch(submittedForm.action, {
+            const response = await fetch(acceptUrl, {
                 method: "POST",
                 credentials: "same-origin",
                 headers: {
@@ -196,22 +198,21 @@ document.addEventListener("DOMContentLoaded", () => {
                 if (!result.accepted || !result.order || !Number.isSafeInteger(result.order.id) ||
                     result.order.id <= 0) throw new Error("Accept response was invalid.");
                 accepted = true;
+                handledVersion++;
                 const alarmWarning = window.HotelPrinting.notifyOrderHandled(result.order.id);
                 updateAcceptedOrder(result.order, submittedForm);
                 if (currentOrder && currentOrder.id === result.order.id) {
                     currentOrder = null;
                 }
                 showAccepted(result.order);
-                if (window.HotelPrinting.getSettings().automatic) {
-                    if (printWindow && !printWindow.closed) {
-                        printWindow.location.replace(window.HotelPrinting.receiptUrl(result.order.print_url, true));
-                        receiptOpened = true;
-                        summary.textContent = "Receipt opened on this device. Check the printer before retrying.";
-                        dismiss();
-                    } else {
-                        error.textContent = "Order accepted, but the receipt window was blocked or closed. Use Print order to retry.";
-                        error.hidden = false;
-                    }
+                if (printWindow && !printWindow.closed) {
+                    printWindow.location.replace(window.HotelPrinting.receiptUrl(result.order.print_url, true));
+                    receiptOpened = true;
+                    summary.textContent = "Receipt opened on this device. Check the printer before retrying.";
+                    dismiss();
+                } else {
+                    error.textContent = "Order accepted, but the receipt window was blocked or closed. Use Print order to retry.";
+                    error.hidden = false;
                 }
                 await refresh();
                 if (alarmWarning) showError(alarmWarning);
@@ -234,5 +235,8 @@ document.addEventListener("DOMContentLoaded", () => {
     });
 
     refresh();
-    setInterval(refresh, 5000);
+    document.addEventListener("visibilitychange", () => {
+        if (!document.hidden) refresh();
+    });
+    setInterval(refresh, 1000);
 });

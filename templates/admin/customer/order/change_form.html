@@ -28,8 +28,10 @@
 {% endblock %}
 
 {% block object-tools-items %}
+{% if original.status != 'new' %}
 <li><a href="{% url 'admin:customer_order_print' original.pk %}?autoprint=1" target="_blank" rel="noopener">Print order</a></li>
 {% if original.fulfillment != 'dine_in' or not original.batches.exists %}<li><a href="{% url 'admin:customer_order_kot' original.pk %}?autoprint=1" target="_blank" rel="noopener">Print KOT</a></li>{% endif %}
+{% endif %}
 {% if original.status == 'new' and has_change_permission %}
 <li>
     <form method="post" action="{% url 'admin:customer_order_accept' original.pk %}" class="hotel-accept-form js-accept-order">

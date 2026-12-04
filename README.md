@@ -70,8 +70,10 @@ offering uploads.
 
 Staff with order-view permission see a centered popup for pending orders on
 admin pages and the hotel dashboard. Open the floating **New orders** button to
-revisit an alert dismissed with **Later**. Open pages check about every five
-seconds; once an order is accepted, other devices close its popup on their
+revisit an alert dismissed with **Later**. Open pages check every second, with
+no overlapping requests, and refresh when brought back to the foreground.
+This reduces detection delay from up to five seconds to about one second plus
+server/network time; it is not instant push. Once accepted, other devices close its popup on their
 next check. Mobile browsers may suspend background tabs, so alerts do not
 work reliably when the page or browser is closed or the device is asleep.
 There are no Enable/Mute sound buttons in the popup or page. Sound unlocks on a
@@ -86,7 +88,7 @@ the same, including other open tabs in this browser via BroadcastChannel.
 Failed print requests do not silence the alarm, and submission does not confirm
 physical printing. Sound stays enabled for new orders. Successful submission is
 recorded on the server: other signed-in devices stop after their next
-pending-order check (every five seconds), for both acceptance and printing.
+pending-order check (every second), for both acceptance and QZ printing.
 Printing does not change the order or payment status, or remove visual pending
 alerts. If synchronization fails, the receipt offers a separate alarm-sync retry
 that never prints again. If several orders are
@@ -99,10 +101,12 @@ This is not a background push service. Pending orders are shown when staff
 return. If the check fails, the page displays an error.
 
 Staff with order-change permission can **Accept** a new order, changing it to
-Confirmed. By default, acceptance opens a receipt tab and requests QZ printing on
-the accepting device only; other devices move on without printing. Disable
-**Start printing after I accept an order** in printer settings to restore the
-**Print order / Print later** prompt. Accepted orders remain accessible under Orders.
+Confirmed. Acceptance always opens a receipt tab and requests printing on
+the accepting device only: QZ on Windows or RawBT on Android. Old preferences
+that disabled automatic acceptance printing are ignored. There is no Print
+action in the pending popup or new-order detail actions. If the receipt window
+is blocked, acceptance still stops the alarm and an explicit retry link appears.
+Accepted orders remain accessible under Orders.
 An order already handled by someone else is not changed. Staff with order-view
 permission can print without changing the order.
 
@@ -163,10 +167,10 @@ Google Maps. The QR image is generated locally by the server, without an
 external QR service or Maps API request. Orders missing a pin show a warning
 instead; takeaway receipts never include a location QR.
 
-Printing now uses **Windows QZ Tray only**, with the exact Epson queue saved
+Printing uses **Windows QZ Tray** with the exact Epson queue saved
 for this browser. Printer options are not shown in the admin menu or dashboard.
 For initial setup or a changed printer, sign in and open
-`/admin/customer/order/printer-setup/` directly. Old system/RawBT and 58 mm preferences migrate to QZ/80 mm;
+`/admin/customer/order/printer-setup/` directly. Old system/RawBT and 58 mm preferences migrate to QZ/80 mm on Windows;
 the selected queue is preserved. There are no method or paper selectors on the
 bill page and no system-print fallback. Print order opens the receipt with
 automatic submission; reload consumes that request rather than printing again.
@@ -177,7 +181,17 @@ The target Epson needs a supported autocutter and raw ESC/POS queue. Physical
 printing, QR scannability, feed and cutting remain hardware-dependent and must
 be tested on the actual printer. QZ submission is not physical acknowledgement;
 there are no automatic retries. QZ security prompts remain (unsigned integration).
-Android/RawBT and the system print dialog are no longer supported print methods.
+Android receipts automatically use **RawBT**, with the same fixed 80 mm ESC/POS
+bytes and cut command. Install RawBT on the phone/tablet and configure the
+connected Epson in that app (compatible Bluetooth, USB OTG or LAN connection
+as supported by the phone, app and printer). The website requests a
+`rawbt:base64,...` handoff; if the browser blocks automatic app opening, tap
+**Open RawBT** on the receipt. Handoff is not confirmation that the app opened
+or a job printed, so it does not record a successful print submission on the
+server. Acceptance itself still stops the alarm on all devices.
+Historical kitchen batch KOTs retain their Windows QZ queue.
+RawBT is Android-only; iPhone/iPad direct printing and the system print dialog
+are not supported.
 
 Removed screen instructions are preserved in the standalone
 [printer-guide.html](docs/printer-guide.html). Open it locally in a browser for

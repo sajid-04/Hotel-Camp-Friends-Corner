@@ -1,5 +1,6 @@
 (() => {
     const key = "hotel-receipt-printing";
+    const android = /Android/i.test(navigator.userAgent);
     const defaults = { method: "qz", paper: "80", automatic: true, printer: "", kitchenPrinter: "", kitchenPaper: "80" };
     const qzSource = document.currentScript.dataset.qzSrc;
     let connectorLoading = null;
@@ -16,7 +17,7 @@
                 (saved.kitchenPaper !== undefined && !["58", "80"].includes(saved.kitchenPaper))) {
                 throw new Error("Invalid saved printer preferences.");
             }
-            settings = { ...defaults, ...saved, method: "qz", paper: "80", kitchenPaper: "80" };
+            settings = { ...defaults, ...saved, method: "qz", paper: "80", kitchenPaper: "80", automatic: true };
         }
     } catch (exception) {
         console.error("Could not read printer preferences.", exception);
@@ -89,12 +90,12 @@
                 return "";
             } catch (exception) {
                 console.error("Could not stop order alarms in other tabs.", exception);
-                return "Could not stop alarms in other tabs. Open those tabs and mute the alarm if needed.";
+                return "Could not stop alarms in other tabs immediately. They will stop on the next order check.";
             }
         },
         getSettings: (target = "counter") => target === "kitchen"
             ? { ...settings, target, method: "qz", printer: settings.kitchenPrinter, paper: settings.kitchenPaper }
-            : { ...settings },
+            : { ...settings, method: android ? "rawbt" : "qz" },
         reserveReceiptWindow() {
             let tab = null;
             try {

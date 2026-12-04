@@ -36,7 +36,9 @@
                                 {% csrf_token %}<button type="submit">Accept</button>
                             </form>
                             {% endif %}
-                            <a href="{% url 'admin:customer_order_print' order.pk %}">Print</a>
+                            {% if order.status != 'new' %}
+                            <a href="{% url 'admin:customer_order_print' order.pk %}?autoprint=1" target="_blank" rel="noopener">Print</a>
+                            {% endif %}
                         </div>
                     </td>
                 </tr>

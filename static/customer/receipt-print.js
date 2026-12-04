@@ -4,6 +4,7 @@ document.addEventListener("DOMContentLoaded", () => {
     const button = document.getElementById("print-receipt");
     const submission = document.getElementById("print-submission");
     const syncButton = document.getElementById("retry-alarm-sync");
+    const handoff = document.getElementById("rawbt-handoff");
     const target = document.body.dataset.printTarget || "counter";
     let printing = false;
 
@@ -40,6 +41,8 @@ document.addEventListener("DOMContentLoaded", () => {
         printing = true;
         button.disabled = true;
         error.hidden = true;
+        handoff.hidden = true;
+        handoff.removeAttribute("href");
         status.textContent = "Preparing the 80 mm receipt...";
         try {
             const orderId = Number(document.body.dataset.orderId);
@@ -56,6 +59,13 @@ document.addEventListener("DOMContentLoaded", () => {
             if (!response.ok) throw new Error(result.error || `Receipt request failed (${response.status}).`);
             if (typeof result.data !== "string" || !/^[A-Za-z0-9+/]+={0,2}$/.test(result.data)) {
                 throw new Error("The printer receipt response was invalid.");
+            }
+            if (settings.method === "rawbt") {
+                handoff.href = `rawbt:base64,${result.data}`;
+                handoff.hidden = false;
+                status.textContent = "Requesting RawBT on Android. If it does not open, tap Open RawBT. Install RawBT and connect your Epson printer in the app first. The browser cannot confirm app opening, printing or cutting; check before retrying.";
+                handoff.click();
+                return;
             }
             status.textContent = "Sending to the saved Epson queue. Approve QZ's security prompt if requested.";
             await window.HotelPrinting.printQz(result.data, settings);

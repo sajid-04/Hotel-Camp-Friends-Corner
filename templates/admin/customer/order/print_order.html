@@ -13,6 +13,7 @@
         button, .controls a, select { padding: 10px 12px; border: 1px solid #123047; border-radius: 6px; font: inherit; }
         button, .controls a { background: #123047; color: #fff; text-decoration: none; cursor: pointer; }
         .controls p { margin-bottom: 0; }
+        .controls [hidden] { display: none; }
         .receipt { width: 80mm; margin: 0 auto 24px; padding: 4mm 4mm 6mm; background: #fff; overflow-wrap: anywhere; }
         header, .location, footer { text-align: center; }
         h1 { margin: 0 0 2mm; font-size: 17px; line-height: 1.15; }
@@ -43,13 +44,14 @@
             .receipt { margin: 0; }
         }
     </style>
-    <script src="{% static 'customer/printing.js' %}?v=6" data-qz-src="{% static 'customer/vendor/qz-tray/qz-tray.js' %}" defer></script>
-    <script src="{% static 'customer/receipt-print.js' %}?v=5" defer></script>
+    <script src="{% static 'customer/printing.js' %}?v=7" data-qz-src="{% static 'customer/vendor/qz-tray/qz-tray.js' %}" defer></script>
+    <script src="{% static 'customer/receipt-print.js' %}?v=6" defer></script>
 </head>
 <body data-print-target="{{ print_target }}" data-order-id="{{ order.pk }}">
     <section class="controls" aria-label="Receipt printing">
         <div class="actions">
             <button type="button" id="print-receipt">Print receipt</button>
+            <a id="rawbt-handoff" hidden>Open RawBT</a>
             <button type="button" id="retry-alarm-sync" hidden>Retry stopping alarm on other devices</button>
             <a href="{% url 'admin:customer_order_change' order.pk %}">Back to order</a>
         </div>

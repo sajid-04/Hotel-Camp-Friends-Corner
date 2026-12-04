@@ -24,23 +24,22 @@
                         {% csrf_token %}<button type="submit">Accept order</button>
                     </form>
                     <a id="order-dialog-details" href="{% url 'admin:customer_order_changelist' %}">View order</a>
-                    <a id="order-dialog-print" href="{% url 'admin:customer_order_changelist' %}" target="_blank" rel="noopener">Print</a>
                     <button type="button" id="order-dialog-later" class="order-dialog-later">Later</button>
                 </div>
             </div>
             <div id="order-dialog-accepted" hidden>
                 <div class="order-accepted-icon" aria-hidden="true">✓</div>
                 <p><strong id="order-accepted-number"></strong> is confirmed.</p>
-                <p>Print the order now, or find it in Orders whenever you are ready.</p>
+                <p>Printing starts automatically after acceptance. If the receipt window was blocked, retry below.</p>
                 <div class="order-dialog-actions">
-                    <a id="order-accepted-print" class="order-print-now" href="{% url 'admin:customer_order_changelist' %}" target="_blank" rel="noopener">Print order</a>
-                    <button type="button" id="order-accepted-later" class="order-dialog-later">Print later</button>
+                    <a id="order-accepted-print" class="order-print-now" href="{% url 'admin:customer_order_changelist' %}" target="_blank" rel="noopener">Print order / retry</a>
+                    <button type="button" id="order-accepted-later" class="order-dialog-later">Close</button>
                 </div>
             </div>
             <p id="order-dialog-error" class="order-dialog-error" role="alert" hidden></p>
         </div>
     </dialog>
 </div>
-<script src="{% static 'customer/printing.js' %}?v=6" data-qz-src="{% static 'customer/vendor/qz-tray/qz-tray.js' %}" defer></script>
+<script src="{% static 'customer/printing.js' %}?v=7" data-qz-src="{% static 'customer/vendor/qz-tray/qz-tray.js' %}" defer></script>
 <script src="{% static 'customer/order-sound.js' %}?v=4" defer></script>
-<script src="{% static 'customer/order-alerts.js' %}?v=3" defer></script>
+<script src="{% static 'customer/order-alerts.js' %}?v=4" defer></script>

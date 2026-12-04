@@ -6,12 +6,12 @@ const vm = require("node:vm");
 
 const source = readFileSync(join(__dirname, "..", "static", "customer", "printing.js"), "utf8");
 
-function setup(printers, rejectPrint = false, preferences = {}) {
+function setup(printers, rejectPrint = false, preferences = {}, userAgent = "Windows") {
     const calls = [];
     const notifications = [];
     const context = {
         console,
-        navigator: { userAgent: "Windows" },
+        navigator: { userAgent },
         BroadcastChannel: class {
             postMessage(data) { notifications.push(data.orderId); }
             close() {}
@@ -86,12 +86,13 @@ test("missing kitchen setup or queue never falls back to the counter printer", a
     }
 });
 
-function receiptSetup(rejectPrint = false, rejectSync = false) {
+function receiptSetup(rejectPrint = false, rejectSync = false, method = "qz") {
     const callbacks = {};
     const requests = [];
     const prints = [];
     const handled = [];
     const syncRequests = [];
+    const handoffs = [];
     const controls = {};
     const context = {
         console: {error() {}}, URL, URLSearchParams,
@@ -101,7 +102,8 @@ function receiptSetup(rejectPrint = false, rejectSync = false) {
                 action:"/print-submitted/",
                 querySelector:() => ({value:"csrf"}),
                 addEventListener(name, callback) { this[name] = callback; },
-                removeAttribute() {},
+                removeAttribute(name) { delete this[name]; },
+                click() { handoffs.push(this.href); },
             }),
             body: { dataset: {printTarget:"kitchen", orderId:"5"}, classList: { toggle() {} } },
         },
@@ -111,7 +113,7 @@ function receiptSetup(rejectPrint = false, rejectSync = false) {
         HotelPrinting: {
             getSettings: target => {
                 assert.equal(target, "kitchen");
-                return { method: "qz", paper: "80" };
+                return { method, paper: "80" };
             },
             printQz: async data => {
                 prints.push(data);
@@ -132,7 +134,7 @@ function receiptSetup(rejectPrint = false, rejectSync = false) {
     context.window = context;
     const receiptSource = readFileSync(join(__dirname, "..", "static", "customer", "receipt-print.js"), "utf8");
     vm.runInNewContext(receiptSource, context);
-    return {callbacks, requests, prints, handled, controls, context, syncRequests,
+    return {callbacks, requests, prints, handled, controls, context, syncRequests, handoffs,
         allowSync:() => { rejectSync = false; }};
 }
 
@@ -152,6 +154,42 @@ test("KOT direct printing retains the kitchen endpoint and consumes automatic pr
     callbacks.DOMContentLoaded();
     await new Promise(resolve => setImmediate(resolve));
     assert.equal(prints.length, 1);
+});
+
+test("Android chooses RawBT without a Windows queue and keeps fixed 80 mm and automatic acceptance", () => {
+    const {printing} = setup([], false, {method:"qz",paper:"58",automatic:false}, "Android");
+    assert.equal(printing.getSettings().method, "rawbt");
+    assert.equal(printing.getSettings().paper, "80");
+    assert.equal(printing.getSettings().automatic, true);
+    assert.equal(printing.getSettings("kitchen").method, "qz");
+});
+
+test("Android receipt handoff preserves raw bytes, requests the app once and does not claim printing succeeded", async () => {
+    const {callbacks, handoffs, requests, prints, handled, syncRequests, controls, context} = receiptSetup(false, false, "rawbt");
+    callbacks.DOMContentLoaded();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(handoffs, ["rawbt:base64,S0lUQ0hFTg=="]);
+    assert.equal(new URL(requests[0]).searchParams.get("paper"), "80");
+    assert.deepEqual(prints, []);
+    assert.deepEqual(handled, []);
+    assert.deepEqual(syncRequests, []);
+    assert.equal(controls["rawbt-handoff"].hidden, false);
+    assert.match(controls["print-status"].textContent, /cannot confirm app opening/);
+    assert.equal(new URL(context.location.href).searchParams.has("autoprint"), false);
+    callbacks.DOMContentLoaded();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(handoffs.length, 1);
+});
+
+test("invalid Android receipt data never opens the app", async () => {
+    const {callbacks, context, handoffs, controls} = receiptSetup(false, false, "rawbt");
+    context.fetch = async () => ({ok:true, headers:{get:() => "application/json"},
+        json:async () => ({data:"not base64!"})});
+    callbacks.DOMContentLoaded();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(handoffs, []);
+    assert.match(controls["print-error"].textContent, /invalid/);
+    assert.equal(controls["rawbt-handoff"].hidden, true);
 });
 
 test("a failed print does not acknowledge or silence the order alarm", async () => {
@@ -192,10 +230,14 @@ test("handled orders notify the local alarm and other tabs without another print
     assert.deepEqual(local, [5, 6]);
 });
 
-test("acceptance acknowledges the order only after a successful server response", async () => {
-    for (const accepted of [true, false]) {
+function alertSetup(accepted = true, blockedWindow = false) {
         const callbacks = {};
         const handled = [];
+        const navigations = [];
+        const timers = [];
+        const closed = [];
+        const soundUpdates = [];
+        let reserved = 0;
         const elements = {};
         const element = id => elements[id] || (elements[id] = {
             dataset: {pendingUrl:"/pending/"},
@@ -217,13 +259,24 @@ test("acceptance acknowledges the order only after a successful server response"
                 querySelectorAll:() => [],
                 querySelector:() => null,
             },
-            HotelOrderSound: {update() {}},
+            HotelOrderSound: {update:ids => soundUpdates.push([...ids])},
             HotelPrinting: {
                 getSettings:() => ({automatic:false}),
+                reserveReceiptWindow:() => {
+                    reserved++;
+                    if (blockedWindow) return null;
+                    return {closed:false, location:{replace:url => {
+                        assert.deepEqual(handled, [1]);
+                        navigations.push(url);
+                    }}, close:() => closed.push(true)};
+                },
                 notifyOrderHandled: id => { handled.push(id); return ""; },
-                receiptUrl: url => url,
+                receiptUrl: (url, automatic) => {
+                    assert.equal(automatic, true);
+                    return `${url}?autoprint=1`;
+                },
             },
-            setInterval() {},
+            setInterval(callback, delay) { timers.push({callback, delay}); },
             fetch: async url => url === "/pending/"
                 ? {ok:true, json:async () => ({pending_ids:[], sound_ids:[], next_order:null})}
                 : {ok:accepted, status:accepted ? 200 : 500, json:async () => ({
@@ -233,19 +286,65 @@ test("acceptance acknowledges the order only after a successful server response"
         context.window = context;
         vm.runInNewContext(readFileSync(join(__dirname, "..", "static", "customer", "order-alerts.js"), "utf8"), context);
         callbacks.DOMContentLoaded();
+        return {callbacks, handled, navigations, timers, closed, button, submittedForm,
+            element, context, soundUpdates, reserved:() => reserved};
+}
+
+test("acceptance acknowledges the order only after a successful server response", async () => {
+    for (const accepted of [true, false]) {
+        const {callbacks, handled, navigations, timers, closed, button, submittedForm, element, reserved} = alertSetup(accepted);
         await new Promise(resolve => setImmediate(resolve));
         await callbacks.submit({target:submittedForm, preventDefault() {}});
         assert.deepEqual(handled, accepted ? [1] : []);
+        assert.equal(reserved(), 1);
+        assert.deepEqual(navigations, accepted ? ["/print/?autoprint=1"] : []);
+        assert.equal(closed.length, accepted ? 0 : 1);
+        assert.equal(timers[0].delay, 1000);
         assert.equal(button.disabled, false);
         if (!accepted) assert.match(element("hotel-order-alert-status").textContent, /Could not confirm acceptance/);
     }
 });
 
+test("blocked automatic printing still stops the accepted order alarm and exposes a retry", async () => {
+    const {callbacks, handled, element, submittedForm, navigations} = alertSetup(true, true);
+    await new Promise(resolve => setImmediate(resolve));
+    await callbacks.submit({target:submittedForm, preventDefault() {}});
+    assert.deepEqual(handled, [1]);
+    assert.deepEqual(navigations, []);
+    assert.equal(element("order-dialog-error").hidden, false);
+    assert.match(element("order-dialog-error").textContent, /Order accepted.*blocked/);
+    assert.equal(element("order-accepted-print").href, "/print/?autoprint=1");
+});
+
+test("accepting while a poll is in flight ignores its stale alarm and prevents double submission", async () => {
+    const {callbacks, handled, context, timers, submittedForm, reserved, navigations, soundUpdates} = alertSetup();
+    await new Promise(resolve => setImmediate(resolve));
+    let releasePoll;
+    let releaseAccept;
+    context.fetch = url => url === "/pending/"
+        ? new Promise(resolve => { releasePoll = () => resolve({ok:true,
+            json:async () => ({pending_ids:[1],sound_ids:[1],next_order:null})}); })
+        : new Promise(resolve => { releaseAccept = () => resolve({ok:true,status:200,
+            json:async () => ({accepted:true,order:{id:1,number:"TEST",print_url:"/print/"}})}); });
+    const poll = timers[0].callback();
+    const submit = callbacks.submit({target:submittedForm, preventDefault() {}});
+    await callbacks.submit({target:submittedForm, preventDefault() {}});
+    assert.equal(reserved(), 1);
+    releaseAccept();
+    await submit;
+    releasePoll();
+    await poll;
+    assert.deepEqual(handled, [1]);
+    assert.deepEqual(navigations, ["/print/?autoprint=1"]);
+    assert.deepEqual(soundUpdates, [[]]);
+});
+
 test("old system and 58 mm preferences migrate to direct QZ and 80 mm without losing the selected queue", () => {
-    const {printing} = setup(["EPSON TM-T82III"], false, {method:"system",paper:"58"});
+    const {printing} = setup(["EPSON TM-T82III"], false, {method:"system",paper:"58",automatic:false});
     assert.equal(printing.getSettings().method, "qz");
     assert.equal(printing.getSettings().paper, "80");
     assert.equal(printing.getSettings().printer, "EPSON TM-T82III");
+    assert.equal(printing.getSettings().automatic, true);
 });
 
 function soundSetup(blocked = false, autoplay = false) {

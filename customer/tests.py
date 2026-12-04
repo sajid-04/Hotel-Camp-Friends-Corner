@@ -615,8 +615,9 @@ class HotelManagementTests(TestCase):
         page = self.client.get(reverse('admin:index'))
         self.assertContains(page, 'hotel-order-dialog')
         self.assertNotContains(page, 'data-order-sound-toggle')
+        self.assertNotContains(page, 'id="order-dialog-print"')
         self.assertContains(page, reverse('admin:customer_order_accept', args=[order.pk]))
-        self.assertContains(page, reverse('admin:customer_order_print', args=[order.pk]))
+        self.assertNotContains(page, f'href="{reverse("admin:customer_order_print", args=[order.pk])}')
         self.assertContains(self.client.get(reverse('hotel_dashboard')), 'hotel-order-dialog')
         response = self.client.post(reverse('admin:customer_order_accept', args=[order.pk]))
         self.assertRedirects(response, reverse('admin:customer_order_change', args=[order.pk]))
@@ -713,7 +714,11 @@ class HotelManagementTests(TestCase):
         page = self.client.get(reverse('admin:customer_order_change', args=[order.pk]))
         for text in ('Customer and order', 'Delivery details', 'Payment summary', 'Order history', 'Accept order'):
             self.assertContains(page, text)
-        self.assertContains(page, reverse('admin:customer_order_print', args=[order.pk]))
+        self.assertNotContains(page, f'href="{reverse("admin:customer_order_print", args=[order.pk])}?autoprint=1"')
+        self.assertNotContains(page, 'id="order-dialog-print"')
+        self.client.post(reverse('admin:customer_order_accept', args=[order.pk]))
+        page = self.client.get(reverse('admin:customer_order_change', args=[order.pk]))
+        self.assertContains(page, f'href="{reverse("admin:customer_order_print", args=[order.pk])}?autoprint=1"')
 
     def test_order_alert_accept_and_print_permissions(self):
         order = Order.objects.create(
