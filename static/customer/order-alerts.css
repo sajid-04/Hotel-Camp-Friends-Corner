@@ -12,6 +12,8 @@
     font: bold 15px Arial, sans-serif;
     cursor: pointer;
 }
+.order-sound-status { padding: 10px 20px; background: #f6f3e9; color: #123047; font: 13px/1.4 Arial, sans-serif; }
+.order-dialog-header [data-order-sound-status] { font-size: 13px; margin-top: 8px; }
 .order-alert-trigger[hidden], .order-alert-status[hidden], .order-dialog-error[hidden] { display: none; }
 .order-alert-status {
     position: fixed;

@@ -11,7 +11,6 @@
         <div class="hotel-order-links">
             {% if perms.customer.add_order and perms.customer.change_order %}
             <a href="{% url 'admin:customer_order_counter' %}">Counter orders + KOT</a>
-            <a href="{% url 'admin:customer_order_tables' %}">Open table orders</a>
             {% endif %}
             <a href="{% url 'admin:customer_order_changelist' %}">View all orders</a>
             <a href="{% url 'hotel_dashboard' %}">Order reports</a>

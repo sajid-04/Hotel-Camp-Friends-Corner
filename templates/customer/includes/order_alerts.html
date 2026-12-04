@@ -1,6 +1,7 @@
 {% load static %}
-<link rel="stylesheet" href="{% static 'customer/order-alerts.css' %}">
+<link rel="stylesheet" href="{% static 'customer/order-alerts.css' %}?v=3">
 <div id="hotel-order-alerts" data-pending-url="{% url 'admin:customer_order_pending_alerts' %}">
+    <p class="order-sound-status" data-order-sound-status role="status" hidden></p>
     <button type="button" id="hotel-open-order-alert" class="order-alert-trigger" hidden>
         New orders <span id="hotel-order-alert-count"></span>
     </button>
@@ -10,6 +11,7 @@
             <p class="order-dialog-eyebrow">FRIENDS CORNER</p>
             <h2 id="order-dialog-title">New order received</h2>
             <p id="order-dialog-summary">Review and accept this order.</p>
+            <p data-order-sound-status role="status" hidden></p>
         </div>
         <div class="order-dialog-content">
             <div id="order-dialog-pending">
@@ -39,5 +41,6 @@
         </div>
     </dialog>
 </div>
-<script src="{% static 'customer/printing.js' %}?v=3" data-qz-src="{% static 'customer/vendor/qz-tray/qz-tray.js' %}" defer></script>
-<script src="{% static 'customer/order-alerts.js' %}" defer></script>
+<script src="{% static 'customer/printing.js' %}?v=6" data-qz-src="{% static 'customer/vendor/qz-tray/qz-tray.js' %}" defer></script>
+<script src="{% static 'customer/order-sound.js' %}?v=4" defer></script>
+<script src="{% static 'customer/order-alerts.js' %}?v=3" defer></script>

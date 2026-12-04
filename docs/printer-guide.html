@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Friends Corner - Epson printer setup</title>
+    <style>
+        body { max-width: 800px; margin: 40px auto; padding: 0 20px; font: 16px/1.6 Arial, sans-serif; color: #123047; }
+        h1, h2 { line-height: 1.25; }
+        aside { border-left: 4px solid #b89b45; background: #f6f3e9; padding: 16px; }
+        li { margin-bottom: 10px; }
+        code { background: #eee; padding: 2px 5px; }
+    </style>
+</head>
+<body>
+    <h1>Hotel Camp Friends Corner</h1>
+    <h2>Epson direct printing - 80 mm roll</h2>
+    <p>This standalone guide preserves the setup instructions removed from the bill page.
+        It can be opened locally in a browser. It does not connect to a printer or send any print job.</p>
+    <ol>
+        <li>Use the Epson TM-T82III or a compatible ESC/POS thermal printer with an autocutter.
+            Fit an 80 mm roll; all website receipts use 80 mm with 72 mm printable content.</li>
+        <li>Connect the printer to the Windows hotel computer by USB, or install its LAN connection
+            as a Windows printer queue. Install the driver for the exact Epson model.</li>
+        <li>Print the manufacturer's test page. Confirm the queue supports raw ESC/POS, not only raster/document printing.</li>
+        <li>Install and start <a href="https://qz.io/download/">QZ Tray</a> on the same computer.
+            Render cannot reach your USB printer or private hotel LAN directly.</li>
+        <li>Sign in to admin and open <code>/admin/customer/order/printer-setup/</code> on the website.
+            Printer settings are deliberately absent from the normal menu and dashboard.
+            Click <strong>Find printers</strong> and save the exact counter Epson queue name.
+            Finding printers does not print anything. The setting applies only to this browser.</li>
+        <li>Use <strong>Print</strong> for takeaway counter orders, or
+            <strong>Print order</strong> in saved order details. Receipts send directly through QZ,
+            without the Windows/browser printer-selection dialog or a paper-width selector.</li>
+        <li>Approve QZ's security prompts when requested. The integration is unsigned; silent,
+            unattended printing is not enabled. Trusted signing requires separate certificate/server setup.</li>
+    </ol>
+    <h2>Paper cutting</h2>
+    <p>The receipt initializes ESC/POS, uses PC858 text and feeds the paper, then sends
+        <code>GS V 66 0</code> (feed and partial cut). Actual cutting depends on the printer's
+        autocutter hardware, driver/raw support and device settings. Test this on the actual Epson
+        before using it for customer service. The browser cannot confirm that paper printed or cut.</p>
+    <h2>Failures and safe retries</h2>
+    <aside>Check the printer before retrying: a failed connection may leave the job's outcome uncertain.
+        A retry can print a duplicate. There are no automatic print retries or physical acknowledgements.</aside>
+    <ul>
+        <li>No QZ connection: start QZ on the hotel computer and allow the website connection.</li>
+        <li>Queue missing: reconnect the printer, check the driver, then select its exact installed queue again.</li>
+        <li>Wrong symbols: direct text uses PC858. Unsupported scripts/control characters produce an explicit error;
+            no corrupted-text job is silently submitted.</li>
+        <li>Printing or cutting fails: verify raw ESC/POS support and the printer's cutter settings.
+            Do not select an office printer. The website never falls back to another queue or system printing.</li>
+        <li>Order saving and payment are separate from printing. A print failure does not undo the order.
+            Do not save another order just to reprint; use the saved receipt's Print button.</li>
+        <li>Automatic print requests are consumed before submission. Reloading the same receipt does not reprint automatically.</li>
+        <li>Android/phone printing is not supported by this Windows QZ workflow. Open the order on the hotel computer.</li>
+    </ul>
+    <h2>Receipt details</h2>
+    <p>Admin counter ordering is takeaway-only. Customer checkout still supports delivery and takeaway.
+        Choose Unpaid / Cash, Paid / Cash, or Paid / UPI in the compact counter ticket.
+        Its Print button saves the chosen payment details and submits the receipt.
+        Reprinting and accepting an order never change payment status.
+        Add the optional GSTIN under Hotel details and the optional token under saved order details; both are omitted when blank.
+        Only delivery orders show delivery charges and saved-location QR codes. No gas charge is added.</p>
+</body>
+</html>

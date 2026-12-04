@@ -13,23 +13,26 @@
         button, .controls a, select { padding: 10px 12px; border: 1px solid #123047; border-radius: 6px; font: inherit; }
         button, .controls a { background: #123047; color: #fff; text-decoration: none; cursor: pointer; }
         .controls p { margin-bottom: 0; }
-        .receipt { width: 58mm; margin: 0 auto 24px; padding: 4mm 5mm 6mm; background: #fff; overflow-wrap: anywhere; }
-        body.wide .receipt { width: 80mm; padding-right: 4mm; padding-left: 4mm; }
+        .receipt { width: 80mm; margin: 0 auto 24px; padding: 4mm 4mm 6mm; background: #fff; overflow-wrap: anywhere; }
         header, .location, footer { text-align: center; }
         h1 { margin: 0 0 2mm; font-size: 17px; line-height: 1.15; }
         h2 { margin: 1mm 0; font-size: 13px; }
         p { margin: 2mm 0; }
-        .rule { border-top: 1px dashed #000; margin-top: 2mm; padding-top: 2mm; }
+        .rule { border-top: 1px solid #000; margin-top: 2mm; padding-top: 2mm; }
+        .receipt header { border-bottom: 3px double #000; padding-bottom: 2mm; }
+        .bill-meta { display: grid; grid-template-columns: 1fr 1fr; gap: 1mm; margin: 2mm 0; }
+        .bill-meta .bill-number { grid-column: 1 / -1; }
+        .payment-heading { font-weight: bold; letter-spacing: 1px; }
         table { width: 100%; border-collapse: collapse; table-layout: fixed; }
         th, td { padding: 1.5mm 0; vertical-align: top; text-align: left; }
-        thead { border-top: 1px dashed #000; border-bottom: 1px dashed #000; }
-        .qty { width: 7mm; text-align: center; }
-        .amount { width: 17mm; text-align: right; white-space: nowrap; }
-        .unit-price { display: block; font-size: 10px; }
-        .totals { border-top: 1px dashed #000; margin-top: 2mm; padding-top: 1mm; }
+        thead { border-top: 1px solid #000; border-bottom: 1px solid #000; }
+        .qty { width: 5mm; text-align: center; }
+        th.qty { font-size: 10px; white-space: nowrap; }
+        .price { width: 15mm; text-align: right; }
+        .amount { width: 17mm; text-align: right; }
+        .totals { border-top: 1px solid #000; margin-top: 2mm; padding-top: 1mm; }
         .totals p { display: flex; justify-content: space-between; gap: 2mm; }
-        .totals span:last-child { white-space: nowrap; }
-        .grand-total { border-top: 1px solid #000; padding-top: 2mm; font-size: 15px; font-weight: bold; }
+        .grand-total { border-top: 3px double #000; padding-top: 2mm; font-size: 15px; font-weight: bold; }
         .location img { display: block; width: 33mm; height: 33mm; margin: 1mm auto; }
         .location a { color: #000; text-decoration: none; }
         .location, .totals, header, tr { break-inside: avoid; }
@@ -40,63 +43,60 @@
             .receipt { margin: 0; }
         }
     </style>
-    <script src="{% static 'customer/printing.js' %}?v=3" data-qz-src="{% static 'customer/vendor/qz-tray/qz-tray.js' %}" defer></script>
-    <script src="{% static 'customer/receipt-print.js' %}?v=3" defer></script>
+    <script src="{% static 'customer/printing.js' %}?v=6" data-qz-src="{% static 'customer/vendor/qz-tray/qz-tray.js' %}" defer></script>
+    <script src="{% static 'customer/receipt-print.js' %}?v=5" defer></script>
 </head>
-<body data-print-target="{{ print_target }}">
+<body data-print-target="{{ print_target }}" data-order-id="{{ order.pk }}">
     <section class="controls" aria-label="Receipt printing">
         <div class="actions">
-            <label for="paper-width">Paper</label>
-            <select id="paper-width">
-                <option value="58">58 mm</option>
-                <option value="80">80 mm</option>
-            </select>
             <button type="button" id="print-receipt">Print receipt</button>
+            <button type="button" id="retry-alarm-sync" hidden>Retry stopping alarm on other devices</button>
             <a href="{% url 'admin:customer_order_change' order.pk %}">Back to order</a>
         </div>
-        <p>Select the matching roll width, then choose your installed thermal printer in the print dialog.
-            Set the same paper width in printer settings, scale to 100%, and turn off headers and footers.</p>
-        <p>USB/Bluetooth printing requires a compatible printer driver or print service.
-            Connecting Bluetooth alone does not make a printer available to the browser.</p>
-        <details>
-            <summary>Printer settings</summary>
-            {% include "customer/includes/printer_settings.html" %}
-        </details>
         <p id="print-status" role="status"></p>
-        {% if print_target == 'kitchen' %}<p>Kitchen batch: uses the separate kitchen QZ printer queue. It never falls back to the counter printer.</p>{% endif %}
-        <a id="rawbt-handoff" hidden>Open RawBT to print this receipt</a>
         <p id="print-error" role="alert" hidden></p>
+        <form id="print-submission" action="{% url 'admin:customer_order_print_submitted' order.pk %}" hidden>{% csrf_token %}</form>
     </section>
     <main class="receipt" aria-label="Order receipt">
         <header>
+            {% if not is_kot %}<p class="payment-heading">{{ order.get_payment_status_display|upper }}</p>{% endif %}
             <h1>Hotel Camp<br>Friends Corner</h1>
+            <p>{{ hotel.address }}<br>Phone: {{ hotel.phone }}</p>
+            {% if hotel.gstin %}<p>GSTIN: {{ hotel.gstin }}</p>{% endif %}
             {% if is_kot %}<h2>KITCHEN ORDER TICKET</h2>{% endif %}
-            <h2>Order #{{ order.order_number }}</h2>
             {% if batch %}<h2>Batch #{{ batch.pk }} - NEW ITEMS ONLY</h2>{% endif %}
-            <p>{% if batch %}{{ batch.created_at|timezone:"Asia/Kolkata"|date:"d M Y H:i" }}{% else %}{{ order.created_at|timezone:"Asia/Kolkata"|date:"d M Y H:i" }}{% endif %} IST<br>
-                <strong>{{ order.get_fulfillment_display|upper }}</strong></p>
         </header>
+        <section class="bill-meta">
+            <span>Date: {% if batch %}{{ batch.created_at|timezone:"Asia/Kolkata"|date:"d/m/y" }}{% else %}{{ order.created_at|timezone:"Asia/Kolkata"|date:"d/m/y" }}{% endif %}<br>
+                {% if batch %}{{ batch.created_at|timezone:"Asia/Kolkata"|date:"H:i" }}{% else %}{{ order.created_at|timezone:"Asia/Kolkata"|date:"H:i" }}{% endif %} IST</span>
+            <strong>{{ order.get_fulfillment_display }}</strong>
+            {% if order.created_by %}<span class="bill-number">Cashier: {{ order.created_by.get_username }}</span>{% endif %}
+            <span class="bill-number">Bill No.: {{ order.order_number }}</span>
+            {% if order.token_number %}<strong class="bill-number">Token No.: {{ order.token_number }}</strong>{% endif %}
+        </section>
         {% if order.table_label %}<p class="rule"><strong>{{ order.table_label }}</strong></p>{% endif %}
         {% if order.customer_name or order.mobile %}<p class="rule"><strong>{{ order.customer_name }}</strong>{% if order.mobile %}<br>Phone: {{ order.mobile }}{% endif %}</p>{% endif %}
         {% if is_kot and ticket_notes %}<p class="rule"><strong>Kitchen notes:</strong><br>{{ ticket_notes|linebreaksbr }}</p>{% endif %}
         <table>
-            <thead><tr><th scope="col">Item</th><th scope="col" class="qty">Qty</th><th scope="col" class="amount">Rs.</th></tr></thead>
+            <thead><tr><th scope="col">No. Item</th><th scope="col" class="qty">Qty</th><th scope="col" class="price">Price</th><th scope="col" class="amount">Amount</th></tr></thead>
             <tbody>
                 {% for item in receipt_items %}
                 <tr>
-                    <td>{{ item.name }}<small class="unit-price">@ Rs. {{ item.unit_price|floatformat:2 }}</small></td>
+                    <td>{{ forloop.counter }}. {{ item.name }}</td>
                     <td class="qty">{{ item.quantity }}</td>
+                    <td class="price">{{ item.unit_price|floatformat:2 }}</td>
                     <td class="amount">{{ item.line_total|floatformat:2 }}</td>
                 </tr>
                 {% endfor %}
             </tbody>
         </table>
         <section class="totals" aria-label="Bill totals">
+            <p>Total Qty: {{ total_quantity }}</p>
             <p><span>Subtotal</span><span>₹{{ ticket_subtotal|floatformat:2 }}</span></p>
-            <p><span>Delivery cost</span><span>₹{{ ticket_charge|floatformat:2 }}</span></p>
-            <p class="grand-total"><span>{% if batch %}BATCH TOTAL{% else %}TOTAL{% endif %}</span><span>₹{{ ticket_total|floatformat:2 }}</span></p>
+            {% if order.fulfillment == 'delivery' %}<p><span>Delivery cost</span><span>₹{{ ticket_charge|floatformat:2 }}</span></p>{% endif %}
+            <p class="grand-total"><span>{% if batch %}BATCH TOTAL{% else %}Grand Total{% endif %}</span><span>₹{{ ticket_total|floatformat:2 }}</span></p>
         </section>
-        <p>Payment: {% if order.fulfillment == 'takeaway' %}Cash on collection{% elif order.fulfillment == 'dine_in' %}Cash at counter{% else %}Cash on delivery{% endif %}</p>
+        {% if not is_kot %}<p>{{ payment_label }}</p>{% endif %}
         {% if order.fulfillment == 'delivery' %}
         <section class="rule" aria-label="Delivery details">
             <strong>Deliver to</strong>
@@ -115,7 +115,7 @@
             </div>
         </section>
         {% endif %}
-        <footer class="rule">{% if is_kot %}Kitchen copy{% else %}Thank you! Visit again.{% endif %}</footer>
+        <footer class="rule">{% if is_kot %}Kitchen copy{% else %}Thank You Visit Again..!!{% endif %}</footer>
     </main>
 </body>
 </html>

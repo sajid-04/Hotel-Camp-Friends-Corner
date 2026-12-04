@@ -60,7 +60,7 @@ document.addEventListener("DOMContentLoaded", () => {
         form.action = order.accept_url;
         form.hidden = !order.can_accept;
         document.getElementById("order-dialog-details").href = order.detail_url;
-        document.getElementById("order-dialog-print").href = order.print_url;
+        document.getElementById("order-dialog-print").href = window.HotelPrinting.receiptUrl(order.print_url, true);
     }
 
     function openDialog() {
@@ -133,10 +133,13 @@ document.addEventListener("DOMContentLoaded", () => {
             if (!response.ok || response.redirected) throw new Error(`Order alert request failed (${response.status}).`);
             const data = await response.json();
             if (!Array.isArray(data.pending_ids) || !data.pending_ids.every(Number.isSafeInteger) ||
+                !Array.isArray(data.sound_ids) ||
+                !data.sound_ids.every(id => Number.isSafeInteger(id) && data.pending_ids.includes(id)) ||
                 (data.next_order && (!data.pending_ids.includes(data.next_order.id) || !Array.isArray(data.next_order.items)))) {
                 throw new Error("Order alert response was invalid.");
             }
             const currentIds = new Set(data.pending_ids);
+            window.HotelOrderSound.update(data.sound_ids);
             if (lastAcceptedId && !currentIds.has(lastAcceptedId)) lastAcceptedId = null;
             if (previousIds && [...currentIds].some(id => !previousIds.has(id))) dismissedId = null;
             previousIds = currentIds;
@@ -190,8 +193,10 @@ document.addEventListener("DOMContentLoaded", () => {
                 throw new Error(`Accept request failed (${response.status}).`);
             } else {
                 const result = await response.json();
-                if (!result.accepted || !result.order) throw new Error("Accept response was invalid.");
+                if (!result.accepted || !result.order || !Number.isSafeInteger(result.order.id) ||
+                    result.order.id <= 0) throw new Error("Accept response was invalid.");
                 accepted = true;
+                const alarmWarning = window.HotelPrinting.notifyOrderHandled(result.order.id);
                 updateAcceptedOrder(result.order, submittedForm);
                 if (currentOrder && currentOrder.id === result.order.id) {
                     currentOrder = null;
@@ -209,6 +214,7 @@ document.addEventListener("DOMContentLoaded", () => {
                     }
                 }
                 await refresh();
+                if (alarmWarning) showError(alarmWarning);
             }
         } catch (exception) {
             console.error("Order acceptance or print preparation failed.", exception);

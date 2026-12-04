@@ -27,7 +27,8 @@
 .counter-dish:enabled:hover { border-color: #b89b45; box-shadow: 0 3px 12px #0001; }
 .counter-workspace button:focus-visible { outline: 3px solid #bc9b30; outline-offset: 2px; }
 .counter-dish:disabled { opacity: .55; cursor: not-allowed; }
-.counter-types { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.counter-types { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+.counter-payment { box-sizing: border-box; width: 100%; min-height: 44px; padding: 10px; border: 1px solid var(--border-color); border-radius: 8px; background: var(--body-bg); color: var(--body-fg); font: inherit; }
 .counter-types button, .counter-tables button { padding: 12px 8px; border-radius: 8px; border: 1px solid var(--border-color); color: var(--body-fg); background: var(--darkened-bg); }
 .counter-tables { display: grid; grid-template-columns: repeat(auto-fill, minmax(65px, 1fr)); gap: 8px; margin-bottom: 16px; }
 .counter-lines { margin: 18px 0; }

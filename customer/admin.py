@@ -19,10 +19,10 @@ from django.utils.html import format_html
 from django.utils import timezone
 
 from .models import (
-    CategoryItem, DeliveryBand, DeliverySettings, DiningRoom, DiningTable, HotelSettings, MenuCategory,
+    CategoryItem, DeliveryBand, DeliverySettings, HotelSettings, MenuCategory,
     MenuItem, MenuVariant, Order, OrderBatch, OrderItem,
 )
-from .receipts import delivery_location_url, escpos_receipt
+from .receipts import delivery_location_url, escpos_receipt, payment_label
 from .counter_orders import CounterOrderForm, counter_catalog, counter_fingerprint
 
 admin.site.site_header = "Hotel Camp Friends Corner"
@@ -104,26 +104,6 @@ class OrderItemInline(admin.TabularInline):
         return False
 
 
-class DiningTableInline(admin.TabularInline):
-    model = DiningTable
-    extra = 1
-
-
-@admin.register(DiningRoom)
-class DiningRoomAdmin(admin.ModelAdmin):
-    list_display = ("name", "position", "available")
-    list_editable = ("position", "available")
-    inlines = (DiningTableInline,)
-
-
-@admin.register(DiningTable)
-class DiningTableAdmin(admin.ModelAdmin):
-    list_display = ("name", "room", "available")
-    list_editable = ("available",)
-    list_filter = ("room", "available")
-    search_fields = ("name", "room__name")
-
-
 @admin.register(Order)
 class OrderAdmin(admin.ModelAdmin):
     change_form_template = "admin/customer/order/change_form.html"
@@ -131,7 +111,7 @@ class OrderAdmin(admin.ModelAdmin):
         ("Order status", {"fields": ("status",)}),
         ("Customer and order", {"fields": ("order_number", "source", "customer", "customer_name", "mobile", "fulfillment", "table_label", "created_by", "kitchen_notes")}),
         ("Delivery details", {"fields": ("address", "city", "pincode", "landmark", "latitude", "longitude", "delivery_distance_km", "pinned_location")}),
-        ("Payment summary", {"fields": ("subtotal", "delivery_charge", "total", "payment_method")}),
+        ("Payment summary", {"fields": ("subtotal", "delivery_charge", "total", "payment_status", "payment_method", "token_number")}),
         ("Order history", {"fields": ("created_at", "updated_at")}),
     )
     list_display = (
@@ -156,7 +136,7 @@ class OrderAdmin(admin.ModelAdmin):
         "order_number", "customer", "customer_name", "mobile", "fulfillment",
         "address", "city", "pincode", "landmark", "latitude", "longitude",
         "delivery_distance_km", "subtotal", "delivery_charge", "total",
-        "payment_method", "created_at", "updated_at", "pinned_location",
+        "created_at", "updated_at", "pinned_location",
         "source", "table_label", "created_by", "kitchen_notes",
     )
     inlines = (OrderItemInline,)
@@ -167,23 +147,33 @@ class OrderAdmin(admin.ModelAdmin):
     def has_delete_permission(self, request, obj=None):
         return False
 
-    def get_readonly_fields(self, request, obj=None):
-        fields = super().get_readonly_fields(request, obj)
-        if obj and obj.batches.exists() and obj.fulfillment == Order.Fulfillment.DINE_IN:
-            return (*fields, "status")
-        return fields
-
     def get_urls(self):
         return [
             path("counter/", self.admin_site.admin_view(self.counter_orders), name="customer_order_counter"),
-            path("tables/", self.admin_site.admin_view(self.table_orders), name="customer_order_tables"),
-            path("<int:order_id>/finish/", self.admin_site.admin_view(self.finish_table), name="customer_order_finish"),
+            path("printer-setup/", self.admin_site.admin_view(self.printer_setup), name="customer_order_printer_setup"),
+            path("tables/", self.admin_site.admin_view(self.retired_table_billing)),
+            path("<int:order_id>/finish/", self.admin_site.admin_view(self.retired_table_billing)),
             path("<int:order_id>/batch/<int:batch_id>/kot/", self.admin_site.admin_view(self.print_batch), name="customer_order_batch_kot"),
             path("pending-alerts/", self.admin_site.admin_view(self.pending_alerts), name="customer_order_pending_alerts"),
             path("<int:order_id>/accept/", self.admin_site.admin_view(self.accept_order), name="customer_order_accept"),
             path("<int:order_id>/print/", self.admin_site.admin_view(self.print_order), name="customer_order_print"),
+            path("<int:order_id>/print-submitted/", self.admin_site.admin_view(self.print_submitted), name="customer_order_print_submitted"),
             path("<int:order_id>/kot/", self.admin_site.admin_view(self.print_kot), name="customer_order_kot"),
         ] + super().get_urls()
+
+    def printer_setup(self, request):
+        if request.method != "GET":
+            return HttpResponseNotAllowed(["GET"])
+        if not request.user.has_perm("customer.view_order") or not self.has_view_permission(request):
+            raise PermissionDenied
+        return render(request, "admin/customer/order/printer_setup.html", {
+            **self.admin_site.each_context(request), "title": "One-time Epson printer setup",
+        })
+
+    def retired_table_billing(self, request, order_id=None):
+        if not self.has_view_or_change_permission(request):
+            raise PermissionDenied
+        return JsonResponse({"error": "Table billing has been removed. Use takeaway counter ordering. Previous orders remain in order history."}, status=410)
 
     def counter_orders(self, request):
         if request.method not in ("GET", "POST"):
@@ -200,32 +190,16 @@ class OrderAdmin(admin.ModelAdmin):
             return JsonResponse({
                 "created": created, "number": order.order_number, "total": str(order.total),
                 "kot_url": reverse("admin:customer_order_batch_kot", args=[order.pk, batch.pk]),
-                "table_open": order.table_open,
-                "is_table_order": order.fulfillment == Order.Fulfillment.DINE_IN,
-                "tables_url": reverse("admin:customer_order_tables"),
-                "print_url": reverse(
-                    "admin:customer_order_batch_kot" if order.fulfillment == Order.Fulfillment.DINE_IN else "admin:customer_order_print",
-                    args=[order.pk, batch.pk] if order.fulfillment == Order.Fulfillment.DINE_IN else [order.pk],
-                ),
+                "print_url": reverse("admin:customer_order_print", args=[order.pk]),
                 "detail_url": reverse("admin:customer_order_change", args=[order.pk]),
             }, status=201 if created else 200)
 
-        selected_order = None
         if request.method == "GET" and request.GET.get("order"):
-            if not request.GET["order"].isdigit():
-                return JsonResponse({"error": "Select a valid open table order."}, status=400)
-            selected_order = get_object_or_404(
-                Order.objects.prefetch_related("items"), pk=request.GET["order"],
-                table_open=True, source=Order.Source.COUNTER, fulfillment=Order.Fulfillment.DINE_IN,
-            )
+            return JsonResponse({"error": "Table billing has been removed. Start a new takeaway order."}, status=410)
         initial = {
-            "request_id": uuid4(), "items": [], "fulfillment": Order.Fulfillment.DINE_IN,
+            "request_id": uuid4(), "items": [], "fulfillment": Order.Fulfillment.TAKEAWAY,
+            "payment_status": Order.PaymentStatus.UNPAID, "payment_method": Order.PaymentMethod.CASH,
         }
-        if selected_order:
-            initial.update({
-                "order_id": selected_order.pk, "dining_table": selected_order.dining_table_id,
-                "customer_name": selected_order.customer_name, "mobile": selected_order.mobile,
-            })
         form = CounterOrderForm(request.POST if request.method == "POST" else None, initial=initial)
         if request.method == "POST":
             fingerprint = counter_fingerprint(request.POST)
@@ -242,45 +216,21 @@ class OrderAdmin(admin.ModelAdmin):
                     return JsonResponse({"error": "This request belongs to an older saved order. Reopen it from order history; do not save again."}, status=409)
             if form.is_valid():
                 data = form.cleaned_data
-                table = data["dining_table"]
                 with transaction.atomic():
                     get_user_model().objects.select_for_update().get(pk=request.user.pk)
-                    if table:
-                        table = get_object_or_404(DiningTable.objects.select_for_update().select_related("room"), pk=table.pk)
-                        if not table.available or not table.room.available:
-                            return JsonResponse({"error": "This table or room was deactivated. Refresh the table list."}, status=409)
                     existing = OrderBatch.objects.select_related("order").filter(request_id=token).first()
                     if existing:
                         return saved_response(existing, False)
-                    if data["order_id"]:
-                        order = get_object_or_404(
-                            Order.objects.select_for_update(), pk=data["order_id"],
-                            source=Order.Source.COUNTER, fulfillment=Order.Fulfillment.DINE_IN,
-                        )
-                        if not order.table_open or data["fulfillment"] != Order.Fulfillment.DINE_IN or order.dining_table_id != getattr(table, "pk", None):
-                            return JsonResponse({"error": "This table order is closed or the table was changed. Open the table list again."}, status=409)
-                        if order.total + form.subtotal > Decimal("99999999.99"):
-                            return JsonResponse({"error": "The combined bill exceeds the supported total."}, status=400)
-                        order.subtotal += form.subtotal
-                        order.total += form.subtotal
-                        order.save(update_fields=("subtotal", "total", "updated_at"))
-                    else:
-                        if table and Order.objects.filter(dining_table=table, table_open=True).exists():
-                            return JsonResponse({"error": "This table already has an open order. Use Open tables to add dishes to it."}, status=409)
-                        order = Order.objects.create(
-                            counter_fingerprint=fingerprint, source=Order.Source.COUNTER,
-                            counter_request_id=data["request_id"],
-                            created_by=request.user, customer=None,
-                            customer_name=data["customer_name"], mobile=data["mobile"],
-                            fulfillment=data["fulfillment"], dining_table=table,
-                            table_open=data["fulfillment"] == Order.Fulfillment.DINE_IN,
-                            table_label=str(table) if table else "", kitchen_notes=data["kitchen_notes"],
-                            address=data["address"], city=data["city"], pincode=data["pincode"],
-                            latitude=data["latitude"], longitude=data["longitude"],
-                            subtotal=form.subtotal, delivery_charge=data["delivery_charge"],
-                            total=form.subtotal + data["delivery_charge"],
-                            payment_method="cash", status=Order.Status.CONFIRMED,
-                        )
+                    order = Order.objects.create(
+                        counter_fingerprint=fingerprint, source=Order.Source.COUNTER,
+                        counter_request_id=data["request_id"], created_by=request.user, customer=None,
+                        customer_name=data["customer_name"], mobile=data["mobile"],
+                        fulfillment=data["fulfillment"], kitchen_notes=data["kitchen_notes"],
+                        subtotal=form.subtotal, delivery_charge=Decimal("0.00"),
+                        total=form.subtotal,
+                        payment_method=data["payment_method"], payment_status=data["payment_status"],
+                        token_number=data["token_number"], status=Order.Status.CONFIRMED,
+                    )
                     batch = OrderBatch.objects.create(
                         order=order, request_id=data["request_id"], fingerprint=fingerprint,
                         created_by=request.user, kitchen_notes=data["kitchen_notes"],
@@ -289,10 +239,7 @@ class OrderAdmin(admin.ModelAdmin):
                         item.order = order
                         item.batch = batch
                     OrderItem.objects.bulk_create(form.order_items)
-                    if data["order_id"]:
-                        self.log_change(request, order, f"Added kitchen batch #{batch.pk}.")
-                    else:
-                        self.log_addition(request, order, "Counter order confirmed; delivery charge entered by staff.")
+                    self.log_addition(request, order, "Counter order confirmed; payment selected by staff.")
                     return saved_response(batch, True)
             if request.headers.get("Accept") == "application/json":
                 errors = [
@@ -303,48 +250,17 @@ class OrderAdmin(admin.ModelAdmin):
         context = {
             **self.admin_site.each_context(request), "title": "Counter orders",
             "form": form, "catalog": counter_catalog(),
-            "table_order": selected_order,
         }
         return render(request, "admin/customer/order/counter.html", context, status=400 if form.errors else 200)
-
-    def table_orders(self, request):
-        if request.method != "GET":
-            return HttpResponseNotAllowed(["GET"])
-        if not request.user.has_perms(("customer.view_order", "customer.change_order", "customer.add_order")):
-            raise PermissionDenied
-        orders = Order.objects.filter(table_open=True).prefetch_related("items", "batches").order_by("table_label")
-        return render(request, "admin/customer/order/tables.html", {
-            **self.admin_site.each_context(request), "title": "Open table orders", "table_orders": orders,
-        })
-
-    def finish_table(self, request, order_id):
-        if request.method != "POST":
-            return HttpResponseNotAllowed(["POST"])
-        if not request.user.has_perms(("customer.change_order", "customer.view_order", "customer.add_order")):
-            raise PermissionDenied
-        with transaction.atomic():
-            order = get_object_or_404(
-                Order.objects.select_for_update(), pk=order_id,
-                source=Order.Source.COUNTER, fulfillment=Order.Fulfillment.DINE_IN,
-            )
-            closed = False
-            if order.table_open:
-                order.table_open = False
-                order.status = Order.Status.COMPLETED
-                order.save(update_fields=("table_open", "status", "updated_at"))
-                self.log_change(request, order, "Finished table and released it for a new order.")
-                closed = True
-        return JsonResponse({
-            "closed": closed, "print_url": reverse("admin:customer_order_print", args=[order.pk]),
-            "number": order.order_number,
-        })
 
     def pending_alerts(self, request):
         if request.method != "GET":
             return HttpResponseNotAllowed(["GET"])
         if not request.user.has_perm("customer.view_order") or not self.has_view_permission(request):
             raise PermissionDenied
-        pending_ids = list(Order.objects.filter(status=Order.Status.NEW).order_by("pk").values_list("pk", flat=True))
+        pending = list(Order.objects.filter(status=Order.Status.NEW).order_by("pk").values_list("pk", "print_submitted_at"))
+        pending_ids = [pk for pk, _ in pending]
+        sound_ids = [pk for pk, submitted_at in pending if submitted_at is None]
         order = Order.objects.filter(pk__in=pending_ids, status=Order.Status.NEW).prefetch_related("items").order_by("created_at", "pk").first()
         next_order = None
         if order:
@@ -362,7 +278,21 @@ class OrderAdmin(admin.ModelAdmin):
                 "accept_url": reverse("admin:customer_order_accept", args=[order.pk]),
                 "can_accept": self.has_change_permission(request, order),
             }
-        return JsonResponse({"pending_ids": pending_ids, "next_order": next_order})
+        return JsonResponse({"pending_ids": pending_ids, "sound_ids": sound_ids, "next_order": next_order})
+
+    def print_submitted(self, request, order_id):
+        if request.method != "POST":
+            return HttpResponseNotAllowed(["POST"])
+        order = get_object_or_404(Order, pk=order_id)
+        if not self.has_view_or_change_permission(request, order):
+            raise PermissionDenied
+        with transaction.atomic():
+            updated = Order.objects.filter(pk=order.pk, print_submitted_at__isnull=True).update(
+                print_submitted_at=timezone.now(),
+            )
+            if updated:
+                self.log_change(request, order, "Receipt submitted to QZ. Order alarm stopped; physical printing not confirmed.")
+        return JsonResponse({"submitted": True, "order_id": order.pk})
 
     def accept_order(self, request, order_id):
         if request.method != "POST":
@@ -406,8 +336,6 @@ class OrderAdmin(admin.ModelAdmin):
         order = get_object_or_404(Order.objects.prefetch_related("items"), pk=order_id)
         if not self.has_view_or_change_permission(request, order):
             raise PermissionDenied
-        if order.table_open and not kot:
-            return JsonResponse({"error": "Use Finish & print bill in Open tables before printing the final bill."}, status=409)
         if kot and batch_id is None and order.batches.exists() and order.fulfillment == Order.Fulfillment.DINE_IN:
             return JsonResponse({"error": "Print an individual batch KOT from Open tables or the saved order details."}, status=409)
         batch = get_object_or_404(OrderBatch, pk=batch_id, order=order) if batch_id else None
@@ -415,14 +343,14 @@ class OrderAdmin(admin.ModelAdmin):
         ticket_subtotal = sum((item.line_total for item in items), Decimal("0.00")) if batch else order.subtotal
         ticket_charge = Decimal("0.00") if batch else order.delivery_charge
         if request.GET.get("format") == "escpos":
-            paper = request.GET.get("paper", "58")
-            if paper not in ("58", "80"):
-                return JsonResponse({"error": "Select 58 mm or 80 mm paper."}, status=400)
+            paper = request.GET.get("paper", "80")
+            if paper != "80":
+                return JsonResponse({"error": "Receipts use a fixed 80 mm roll."}, status=400)
             try:
                 data = escpos_receipt(order, paper, kot=kot, batch=batch)
             except (UnicodeEncodeError, ValueError):
                 return JsonResponse({
-                    "error": "This receipt contains characters unsupported by direct ESC/POS text printing. Use system printing to preserve the customer details.",
+                    "error": "This receipt contains characters unsupported by direct ESC/POS text printing. Check the receipt text before retrying; no print job was sent.",
                 }, status=422)
             return JsonResponse({"data": b64encode(data).decode("ascii")})
         location_url = delivery_location_url(order)
@@ -441,6 +369,9 @@ class OrderAdmin(admin.ModelAdmin):
             "ticket_subtotal": ticket_subtotal, "ticket_charge": ticket_charge,
             "ticket_total": ticket_subtotal + ticket_charge,
             "ticket_notes": batch.kitchen_notes if batch else order.kitchen_notes,
+            "hotel": HotelSettings.objects.get(pk=1),
+            "total_quantity": sum(item.quantity for item in items),
+            "payment_label": payment_label(order),
             "print_target": "kitchen" if batch and order.fulfillment == Order.Fulfillment.DINE_IN else "counter",
         })
 

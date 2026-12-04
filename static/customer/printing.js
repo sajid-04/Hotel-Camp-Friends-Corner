@@ -1,6 +1,6 @@
 (() => {
     const key = "hotel-receipt-printing";
-    const defaults = { method: "system", paper: "58", automatic: true, printer: "", kitchenPrinter: "", kitchenPaper: "58" };
+    const defaults = { method: "qz", paper: "80", automatic: true, printer: "", kitchenPrinter: "", kitchenPaper: "80" };
     const qzSource = document.currentScript.dataset.qzSrc;
     let connectorLoading = null;
     let connecting = null;
@@ -16,11 +16,11 @@
                 (saved.kitchenPaper !== undefined && !["58", "80"].includes(saved.kitchenPaper))) {
                 throw new Error("Invalid saved printer preferences.");
             }
-            settings = { ...defaults, ...saved };
+            settings = { ...defaults, ...saved, method: "qz", paper: "80", kitchenPaper: "80" };
         }
     } catch (exception) {
         console.error("Could not read printer preferences.", exception);
-        storageError = "Could not read saved preferences. System printing is selected; save your choices again.";
+        storageError = "Could not read saved preferences. QZ printing is selected; choose and save your exact Epson queue again.";
     }
 
     function updateFields() {
@@ -79,10 +79,22 @@
     }
 
     window.HotelPrinting = {
+        notifyOrderHandled(orderId) {
+            window.HotelOrderSound?.acknowledge(orderId);
+            try {
+                if (!window.BroadcastChannel) throw new Error("This browser does not support cross-tab order alarms.");
+                const channel = new BroadcastChannel("hotel-order-handled");
+                channel.postMessage({ orderId });
+                channel.close();
+                return "";
+            } catch (exception) {
+                console.error("Could not stop order alarms in other tabs.", exception);
+                return "Could not stop alarms in other tabs. Open those tabs and mute the alarm if needed.";
+            }
+        },
         getSettings: (target = "counter") => target === "kitchen"
             ? { ...settings, target, method: "qz", printer: settings.kitchenPrinter, paper: settings.kitchenPaper }
             : { ...settings },
-        setPaper: (paper, target = "counter") => save(target === "kitchen" ? "kitchenPaper" : "paper", paper),
         reserveReceiptWindow() {
             let tab = null;
             try {
@@ -108,11 +120,11 @@
             if (/Android/i.test(navigator.userAgent)) {
                 throw new Error(expected.target === "kitchen"
                     ? "Kitchen LAN printing needs QZ Tray on the hotel computer. Open this batch there to print."
-                    : "QZ Tray is for the computer. Choose RawBT on Android.");
+                    : "Use the hotel Windows computer with QZ Tray to print this receipt.");
             }
             if (!expected.printer.trim()) throw new Error(expected.target === "kitchen"
-                ? "Choose the kitchen LAN printer queue in Printer settings first. No counter printer was used."
-                : "Choose your installed Epson printer in Printer settings first.");
+                ? "Choose the kitchen LAN printer queue at /admin/customer/order/printer-setup/ first. No counter printer was used."
+                : "Save your exact Epson queue once at /admin/customer/order/printer-setup/ before printing.");
             const qz = await connectQz();
             const printers = await qz.printers.find();
             if (!printers.includes(expected.printer)) {
@@ -145,7 +157,7 @@
                 status.textContent = "Connecting to QZ Tray. Approve its security prompt if requested.";
                 try {
                     if (/Android/i.test(navigator.userAgent)) {
-                        throw new Error("QZ Tray is for the computer. Choose RawBT on Android.");
+                        throw new Error("Use the hotel Windows computer with QZ Tray to find printers.");
                     }
                     const qz = await connectQz();
                     const printers = await qz.printers.find();

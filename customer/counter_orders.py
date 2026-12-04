@@ -6,37 +6,24 @@ from django import forms
 from django.core.validators import RegexValidator
 
 from .menu_catalog import available_variants, menu_context
-from .models import DiningRoom, DiningTable, Order, OrderItem
+from .models import Order, OrderItem
 
 
 class CounterOrderForm(forms.Form):
     request_id = forms.UUIDField(widget=forms.HiddenInput)
-    order_id = forms.IntegerField(required=False, min_value=1, widget=forms.HiddenInput)
     items = forms.JSONField(widget=forms.HiddenInput)
-    fulfillment = forms.ChoiceField(choices=Order.Fulfillment.choices, label="Order type")
-    dining_table = forms.ModelChoiceField(
-        queryset=DiningTable.objects.filter(available=True, room__available=True).select_related("room"),
-        required=False, label="Table",
-    )
+    fulfillment = forms.ChoiceField(choices=(
+        (Order.Fulfillment.TAKEAWAY, "Takeaway"),
+    ), label="Order type")
+    payment_status = forms.ChoiceField(choices=Order.PaymentStatus.choices, label="Payment status")
+    payment_method = forms.ChoiceField(choices=(
+        (Order.PaymentMethod.CASH, "Cash"), (Order.PaymentMethod.UPI, "UPI"),
+    ), label="Payment method")
+    token_number = forms.CharField(max_length=20, required=False, label="Token number (optional)")
     customer_name = forms.CharField(max_length=120, required=False, label="Customer name")
     mobile = forms.CharField(
         max_length=10, required=False, label="Phone",
         validators=[RegexValidator(r"^[0-9]{10}$", "Enter a 10-digit phone number, or leave it blank.")],
-    )
-    address = forms.CharField(max_length=255, required=False, label="Delivery address")
-    city = forms.CharField(max_length=100, required=False, label="City")
-    pincode = forms.CharField(
-        max_length=6, required=False, label="PIN code",
-        validators=[RegexValidator(r"^[0-9]{6}$", "Enter a 6-digit PIN code, or leave it blank.")],
-    )
-    delivery_charge = forms.DecimalField(
-        max_digits=8, decimal_places=2, min_value=0, required=False, label="Delivery charge",
-    )
-    latitude = forms.DecimalField(
-        max_digits=9, decimal_places=6, min_value=-90, max_value=90, required=False, label="Latitude",
-    )
-    longitude = forms.DecimalField(
-        max_digits=9, decimal_places=6, min_value=-180, max_value=180, required=False, label="Longitude",
     )
     kitchen_notes = forms.CharField(
         max_length=500, required=False, label="Kitchen notes", widget=forms.Textarea(attrs={"rows": 2}),
@@ -73,24 +60,9 @@ class CounterOrderForm(forms.Form):
 
     def clean(self):
         data = super().clean()
-        fulfillment = data.get("fulfillment")
-        if fulfillment == Order.Fulfillment.DINE_IN and not data.get("dining_table"):
-            self.add_error("dining_table", "Choose an active table in a room.")
-        if fulfillment != Order.Fulfillment.DINE_IN:
-            data["dining_table"] = None
-        if fulfillment == Order.Fulfillment.DELIVERY:
-            if not data.get("address"):
-                self.add_error("address", "Enter the delivery address.")
-            if data.get("delivery_charge") is None:
-                self.add_error("delivery_charge", "Enter the delivery charge, including 0 for free delivery.")
-            if (data.get("latitude") is None) != (data.get("longitude") is None):
-                self.add_error("latitude", "Enter both coordinates, or leave both blank.")
-        else:
-            for field in ("address", "city", "pincode"):
-                data[field] = ""
-            data["latitude"] = data["longitude"] = None
-            data["delivery_charge"] = Decimal("0.00")
-        if hasattr(self, "subtotal") and self.subtotal + (data.get("delivery_charge") or 0) > Decimal("99999999.99"):
+        if self.data.get("order_id") or self.data.get("dining_table"):
+            self.add_error(None, "Table billing has been removed. Start a new takeaway order.")
+        if hasattr(self, "subtotal") and self.subtotal > Decimal("99999999.99"):
             self.add_error("items", "The order total exceeds the supported bill amount.")
         return data
 
@@ -107,15 +79,7 @@ def counter_catalog():
                 })
         if entries:
             categories.append({"id": category.pk, "name": category.name, "items": entries})
-    open_tables = dict(Order.objects.filter(table_open=True).values_list("dining_table_id", "pk"))
-    rooms = [
-        {"id": room.pk, "name": room.name, "tables": [
-            {"id": table.pk, "name": table.name, "open_order": open_tables.get(table.pk)}
-            for table in room.tables.all() if table.available
-        ]}
-        for room in DiningRoom.objects.filter(available=True).prefetch_related("tables")
-    ]
-    return {"categories": categories, "rooms": rooms}
+    return {"categories": categories}
 
 
 def counter_fingerprint(post):

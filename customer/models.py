@@ -82,6 +82,9 @@ class MenuVariant(models.Model):
 class HotelSettings(models.Model):
     id = models.AutoField(auto_created=True, primary_key=True, verbose_name="ID")
     address = models.CharField(max_length=255, default="Havelock Road, Camp, Belgaum")
+    gstin = models.CharField(max_length=15, blank=True, verbose_name="GSTIN", validators=[
+        RegexValidator(r"^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$", "Enter a valid 15-character GSTIN."),
+    ])
     opening_hours = models.CharField(max_length=120, default="11:00 AM – 11:00 PM")
     phone = models.CharField(max_length=20, default="9945449283", validators=[RegexValidator(r"^\d+$", "Use digits only.")])
     whatsapp = models.CharField(max_length=20, default="919945449283", validators=[RegexValidator(r"^\d+$", "Use digits only.")], help_text="Digits only, including country code.")
@@ -157,6 +160,15 @@ class DiningTable(models.Model):
 
 
 class Order(models.Model):
+    class PaymentStatus(models.TextChoices):
+        UNPAID = "unpaid", "Unpaid"
+        PAID = "paid", "Paid"
+
+    class PaymentMethod(models.TextChoices):
+        CASH = "cash", "Cash"
+        UPI = "upi", "UPI"
+        COD = "cod", "Cash (legacy online order)"
+
     class Source(models.TextChoices):
         ONLINE = "online", "Online"
         COUNTER = "counter", "Counter"
@@ -213,12 +225,15 @@ class Order(models.Model):
     subtotal = models.DecimalField(max_digits=10, decimal_places=2)
     delivery_charge = models.DecimalField(max_digits=10, decimal_places=2)
     total = models.DecimalField(max_digits=10, decimal_places=2)
-    payment_method = models.CharField(max_length=20, default="cod")
+    payment_method = models.CharField(max_length=20, choices=PaymentMethod.choices, default=PaymentMethod.COD)
+    payment_status = models.CharField(max_length=10, choices=PaymentStatus.choices, default=PaymentStatus.UNPAID)
+    token_number = models.CharField(max_length=20, blank=True, help_text="Optional counter token; leave blank when not used.")
     status = models.CharField(
         max_length=20,
         choices=Status.choices,
         default=Status.NEW,
     )
+    print_submitted_at = models.DateTimeField(null=True, blank=True, editable=False)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 

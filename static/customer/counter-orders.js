@@ -7,17 +7,11 @@ document.addEventListener("DOMContentLoaded", () => {
         if (!variants.has(item.id) || item.available) variants.set(item.id, item);
     }));
     const cart = new Map();
+    const payment = document.getElementById("counter-payment");
+    const paymentStatus = document.getElementById("id_payment_status");
+    const paymentMethod = document.getElementById("id_payment_method");
     let categoryId = null;
-    let roomId = catalog.rooms[0]?.id;
     let saving = false;
-    const type = document.getElementById("id_fulfillment");
-    const table = document.getElementById("id_dining_table");
-    const charge = document.getElementById("id_delivery_charge");
-    const adding = Boolean(document.getElementById("id_order_id").value);
-    if (adding) {
-        document.getElementById("id_customer_name").readOnly = true;
-        document.getElementById("id_mobile").readOnly = true;
-    }
     const money = cents => `Rs. ${(cents / 100).toFixed(2)}`;
     const cents = price => Math.round(Number(price) * 100);
 
@@ -69,25 +63,6 @@ document.addEventListener("DOMContentLoaded", () => {
             }, categoryId === category.id));
         });
     }
-    function renderRooms() {
-        const container = document.getElementById("counter-rooms");
-        container.replaceChildren();
-        catalog.rooms.forEach(room => {
-            container.appendChild(button(room.name, () => { roomId = room.id; table.value = ""; renderRooms(); }, room.id === roomId));
-        });
-        const tables = document.getElementById("counter-tables");
-        tables.replaceChildren();
-        const room = catalog.rooms.find(item => item.id === roomId);
-        room?.tables.forEach(item => {
-            const tableButton = button(item.open_order && !adding ? `${item.name} - Open` : item.name, () => {
-                table.value = String(item.id);
-                renderRooms();
-            }, table.value === String(item.id));
-            tableButton.disabled = Boolean(item.open_order && !adding);
-            tables.appendChild(tableButton);
-        });
-        if (!tables.childElementCount) tables.textContent = "No active tables here. Add tables under Dining rooms / Dining tables in admin.";
-    }
     function renderCart() {
         const container = document.getElementById("counter-lines");
         container.replaceChildren();
@@ -126,32 +101,24 @@ document.addEventListener("DOMContentLoaded", () => {
             count += quantity;
         });
         if (!cart.size) container.textContent = "Your ticket is empty. Tap a dish to begin.";
-        const delivery = type.value === "delivery" && charge.value ? cents(charge.value) : 0;
-        document.getElementById("counter-subtotal").textContent = money(subtotal);
-        document.getElementById("counter-charge").textContent = money(delivery);
-        document.getElementById("counter-total").textContent = money(subtotal + delivery);
+        document.getElementById("counter-total").textContent = money(subtotal);
         document.getElementById("counter-item-count").textContent = count;
+        document.getElementById("counter-save").disabled = cart.size === 0;
         document.getElementById("id_items").value = JSON.stringify([...cart].map(([id, quantity]) => ({
             id, quantity, price: variants.get(id).price,
         })));
     }
-    function renderType() {
-        document.querySelectorAll("[data-type]").forEach(item => item.setAttribute("aria-pressed", String(item.dataset.type === type.value)));
-        document.getElementById("counter-table-section").hidden = type.value !== "dine_in";
-        document.getElementById("counter-delivery").hidden = type.value !== "delivery";
-        document.querySelectorAll("#counter-delivery input").forEach(input => { input.disabled = type.value !== "delivery"; });
-        if (type.value !== "dine_in") table.value = "";
-        document.getElementById("counter-save").textContent = type.value === "dine_in"
-            ? (adding ? "Add dishes & print kitchen KOT" : "Open table & print kitchen KOT")
-            : "Save order & print bill";
-        renderRooms();
-        renderCart();
-    }
-    document.querySelectorAll("[data-type]").forEach(item => {
-        item.addEventListener("click", () => { type.value = item.dataset.type; renderType(); });
-    });
     document.getElementById("counter-search").addEventListener("input", renderDishes);
-    charge.addEventListener("input", renderCart);
+    payment.value = `${paymentStatus.value}:${paymentMethod.value}`;
+    function updatePayment() {
+        if (!["unpaid:cash", "paid:cash", "paid:upi"].includes(payment.value)) {
+            showError("Choose Unpaid / Cash, Paid / Cash, or Paid / UPI.");
+            return false;
+        }
+        [paymentStatus.value, paymentMethod.value] = payment.value.split(":");
+        return true;
+    }
+    payment.addEventListener("change", updatePayment);
     try {
         const selected = JSON.parse(document.getElementById("id_items").value || "[]");
         selected.forEach(item => {
@@ -161,18 +128,15 @@ document.addEventListener("DOMContentLoaded", () => {
         console.error("Could not restore the counter order.", exception);
         showError("Could not restore the item selection. Choose the dishes again.");
     }
-    const selectedRoom = catalog.rooms.find(room => room.tables.some(item => String(item.id) === table.value));
-    if (selectedRoom) roomId = selectedRoom.id;
     renderCategories();
     renderDishes();
-    renderRooms();
-    renderType();
+    renderCart();
 
     form.addEventListener("submit", async event => {
         event.preventDefault();
         if (saving) return;
         if (!cart.size) return showError("Choose at least one dish.");
-        if (type.value === "dine_in" && !table.value) return showError("Choose a room and table.");
+        if (!updatePayment()) return;
         saving = true;
         form.inert = true;
         error.hidden = true;
@@ -196,10 +160,10 @@ document.addEventListener("DOMContentLoaded", () => {
                 throw new Error("The saved-order response could not be verified.");
             }
             saved = true;
-            document.getElementById("counter-saved-title").textContent = `Order #${result.number} ${result.table_open ? "table open" : "confirmed"} - Rs. ${result.total}`;
+            document.getElementById("counter-saved-title").textContent = `Order #${result.number} confirmed - Rs. ${result.total}`;
             const kot = window.HotelPrinting.receiptUrl(result.print_url, true);
             document.getElementById("counter-kot").href = kot;
-            document.getElementById("counter-kot").textContent = result.is_table_order ? "Print this batch KOT / retry" : "Print bill / retry";
+            document.getElementById("counter-kot").textContent = "Print bill / retry";
             document.getElementById("counter-detail").href = result.detail_url;
             const message = document.getElementById("counter-saved-message");
             message.textContent = result.created
@@ -210,9 +174,7 @@ document.addEventListener("DOMContentLoaded", () => {
             if (result.created && tab && !tab.closed) {
                 tab.location.replace(kot);
                 opened = true;
-                message.textContent = result.is_table_order
-                    ? "Kitchen batch KOT opened. The table stays open; add dishes or finish the bill from Open tables. Check the kitchen printer before retrying."
-                    : "Bill opened using the counter printer settings. Physical printing is not confirmed; check the printer before retrying.";
+                message.textContent = "Bill opened using the counter printer settings. Physical printing is not confirmed; check the printer before retrying.";
             }
         } catch (exception) {
             console.error("Counter order save or KOT preparation failed.", exception);
